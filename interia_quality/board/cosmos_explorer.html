@@ -143,11 +143,11 @@ async function main() {
       const dy = my - s.y;
       if (dx*dx + dy*dy <= s.radius*s.radius) {
         info.innerHTML = `
-          <b>${s.name}</b><br>
+          <b>${escapeHtml(s.name)}</b><br>
           structure=${s.structure.toFixed(2)}<br>
           density=${s.density.toFixed(2)}<br>
-          importance=${s.importance}<br>
-          coherence=${s.coherence}<br>
+          importance=${escapeHtml(s.importance)}<br>
+          coherence=${escapeHtml(s.coherence)}<br>
         `;
         return;
       }

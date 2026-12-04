@@ -2,7 +2,7 @@
 const BASE_URL = base_path();
 
 // Init with `page_name.html…` (to prepare to inject cosmos_map.json message helper)
-document.querySelector('h1').insertAdjacentHTML('beforeend', '<i id="repo">' + basename('' + window.location.href) + '…</i>');
+document.querySelector('h1').insertAdjacentHTML('beforeend', '<i id="repo">' + escapeHtml(basename('' + window.location.href)) + '…</i>');
 // Add link style (default)
 addCssLinkInHead(base_href + 'themes/board.css', '', false, function() {
   // Show body (remove plank loader)
@@ -149,7 +149,7 @@ function showNotification(btn, btnstr, str, time) {
     if (! btn.getAttribute('data-txt')) btn.setAttribute('data-txt', btn.textContent);
     const t = time || 2000;
     btn.textContent = btnstr || '✅ Copied!'
-    notification.innerHTML = str || '✅ Copied code!';
+    notification.textContent = str || '✅ Copied code!';
     notification.style.display = 'block';
     IDTONOTIF = setTimeout(() => {
         notification.style.display = 'none';
