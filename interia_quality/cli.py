@@ -15,6 +15,8 @@ Usage examples:
 from __future__ import annotations
 
 import sys
+import errno
+import tempfile
 import subprocess
 from pathlib import Path
 from typing import Union
@@ -97,87 +99,60 @@ import socketserver
 import threading
 import webbrowser
 import time
-import re
 from contextlib import suppress
-from urllib.parse import parse_qs
-# https://stackoverflow.com/a/71025791 (https://stackoverflow.com/questions/71024723/is-there-a-python-function-equivalent-to-the-ob-start-and-ob-get-clean-in-ph)
-from io import StringIO
+from urllib.parse import parse_qs, urlsplit
+
+PORTAL_COMMANDS = {
+    "check", "refactor-plan", "refactor-apply", "ai-request", "ai-prompt", "ai-summary",
+    "ai-apply", "cosmos-map", "cosmos-timelapse", "latex-galaxy", "latex-explorer", "bib-galaxy",
+}
 
 
 class _PortalRequestHandler(http.server.SimpleHTTPRequestHandler):
-    """HTTP handler for the InterIA portal.
+    """Serve board assets and handle explicit commands from the local portal."""
 
-    Returns 404 for /favicon.ico to avoid noisy log entries.
-    """
-    # https://www.homedutech.com/faq/python/how-to-set-a-header-with-python39s-simplehttpserver.html
-    def end_headers(self):
-        """Add CORS in response header."""
-        self.send_header("Access-Control-Allow-Origin", "*")
-        super().end_headers()
+    def send_text(self, status: int, message: str) -> None:
+        body = message.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
-
-    def flush_headers(self):
-        """Add missing charset UTF-8 in 'Content-type' response header."""
-        j = -1;
-        for i in self._headers_buffer:
-            j += 1
-            if i.startswith(b'Content-type:') and not i.endswith(b'UTF-8\r\n'): # Add encode
-                i = i.replace(b'\r\n', b'; charset=UTF-8\r\n')
-                self._headers_buffer[j] = i
-                break
-        super().flush_headers()
-
-
-    def do_GET(self):  # type: ignore[override]
-        """Handle GET requests, run some commands, ignoring /favicon.ico."""
-        output = ''
-        # Has query (idea: why not a function)
-        if self.path != re.sub('[?&]', '', self.path):
-            tpath, _, query = self.path.partition('?')
-            if query != None:
-                gets = parse_qs(query)
-                if 'run' in gets:
-                    r = gets.get('run')[0] # unhashable type: 'list'
-                    # In python howto get `print` result in cli like `ob_start` in php
-                    # Create a string buffer
-                    buffer = StringIO()
-                    # Redirect stdout to the buffer
-                    sys.stdout = buffer
-                    globals()['run_command'](r, [])
-                    # Reset stdout to default
-                    sys.stdout = sys.__stdout__
-                    # Get the output from the buffer
-                    output = buffer.getvalue()
-                    # Close the buffer
-                    buffer.close()
-
-                    # if tpath.endswith('ai_preview.html'):
-                        # todo:
-                        # howto call action, howto edit json (idea ai_responses.json like: edits[x].ok = 1/0 (str???) All at begining
-                        # when apply by web(idea cardx click apply this snippet) / cli / make
-
-        if output: # output buffer
-            self.send_response(http.HTTPStatus.OK)
-            self.send_header("Content-type", "text/html")
-            self.send_header("Content-Length", str(len(output)))
-            super().end_headers() # basic
-            self.wfile.write(output.strip().encode('utf-8')) # need binary
-            print(f"👇 Try ⚙f web portal to run in CLI: {r}")
-            print(output) # Show buffer in CLI
-
-        # Idea for get is served by cli
-        elif self.path == "/webcli.html":
-            self.send_response(http.HTTPStatus.OK)
-            self.end_headers()
-        elif self.path == "/favicon.ico":
-            self.send_response(404)
-            self.end_headers()
+    def do_GET(self):
+        target = urlsplit(self.path)
+        if "run" in parse_qs(target.query, keep_blank_values=True):
+            self.send_text(405, "Use a current portal button. Refresh older board assets with interia-quality init-board --force.")
+        elif target.path == "/webcli.html":
+            self.send_text(200, "InterIA local portal")
+        elif target.path == "/favicon.ico":
+            self.send_text(404, "")
         else:
-            try:
-                super().do_GET()
-            except BrokenPipeError as e:
-                # print(f'⚠️  {e}')
-                pass
+            super().do_GET()
+
+    def do_POST(self):
+        target = urlsplit(self.path)
+        if target.path != "/webcli.html":
+            self.send_text(404, "Unknown portal endpoint.")
+            return
+        port = self.server.server_address[1]
+        host = self.headers.get("Host")
+        if (host not in {f"127.0.0.1:{port}", f"localhost:{port}"}
+                or self.headers.get("Origin") != f"http://{host}"
+                or self.headers.get("X-InterIA-Portal") != "1"):
+            self.send_text(403, "Use the local portal to run a command.")
+            return
+        commands = parse_qs(target.query).get("run", [])
+        if len(commands) != 1 or commands[0] not in PORTAL_COMMANDS:
+            self.send_text(400, "Unknown board command.")
+            return
+        result = subprocess.run(
+            [sys.executable, "-m", "interia_quality.cli", commands[0]],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            encoding="utf-8", errors="replace", check=False,
+        )
+        self.send_text(200 if result.returncode == 0 else 500, result.stdout)
 
 
 def _start_portal_server(port: int) -> socketserver.TCPServer:
@@ -225,14 +200,13 @@ def _run_portal() -> int:
     """
     Start a local HTTP server and open the InterIA board portal.
 
-    - Serves the current directory on http://127.0.0.1:8000
+    - Serves the current directory on loopback, preferring port 8000
     - Opens interia_quality/board/interia_portal.html in the default browser
     - Runs until Ctrl+C
     """
     port = 8000
     root = Path.cwd()
     portal_path = root / "interia_quality" / "board" / "interia_portal.html"
-    url = f"http://127.0.0.1:{port}/interia_quality/board/interia_portal.html"
 
     if not portal_path.exists():
         print("❌ interia_quality/board/interia_portal.html not found.")
@@ -241,12 +215,12 @@ def _run_portal() -> int:
 
     try:
         httpd = _start_portal_server(port)
-    except OSError:
-        print(f"ℹ️  Port {port} already in use. Assuming a server is running.")
-        print(f"   Try opening: {url}")
-        _open_portal_url(url)
-        return 0
-
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        httpd = _start_portal_server(0)
+    port = httpd.server_address[1]
+    url = f"http://127.0.0.1:{port}/interia_quality/board/interia_portal.html"
     _run_server_loop(httpd)
 
     print(f"🌐 Local server started on http://127.0.0.1:{port}")
@@ -257,7 +231,7 @@ def _run_portal() -> int:
     return 0
 
 
-def _copy_board_tree() -> int:
+def _copy_board_tree(force: bool = False) -> int:
     """
     Copy the installed `interia_quality/board` into the current repository.
 
@@ -267,21 +241,14 @@ def _copy_board_tree() -> int:
     This is useful when the package was installed via pip and we want the
     HTML/CSS/JS locally in a repo.
 
-    If force=True and the target directory already exists, it will be removed first.
+    Stage the packaged files before replacing an existing board.
     """
     target_root = Path.cwd() / "interia_quality" / "board"
 
-    if target_root.exists():
-        if not force:
-            print(f"⚠️  Target directory already exists: {target_root}")
-            print("    Aborting for safety. Use `init-board --force` to overwrite.")
-            return 1
-        else:
-            print(f"🧹 Removing existing board directory: {target_root}")
-            import shutil
-            shutil.rmtree(target_root)
+    if target_root.exists() and not force:
+        print(f"Board already exists at {target_root}. Use init-board --force to replace it.")
+        return 1
 
-    # Get the 'board' directory from the installed package
     try:
         board_root = resources.files("interia_quality") / "board"
     except Exception as e:
@@ -301,9 +268,27 @@ def _copy_board_tree() -> int:
             else:
                 (dst / entry.name).write_bytes(entry.read_bytes())
 
-    print(f"📁 Copying board assets into {target_root}")
-    copy_traversable(board_root, target_root)
-    print("✅ Board copied. You can now open files under interia_quality/board/ in this repo.")
+    if isinstance(board_root, Path) and board_root.resolve() == target_root.resolve():
+        print(f"Board assets already available at {target_root}")
+        return 0
+
+    target_root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target_root.parent) as temp:
+        staging = Path(temp) / "new"
+        previous = Path(temp) / "previous"
+        copy_traversable(board_root, staging)
+        if target_root.exists():
+            if not force:
+                print(f"Board already exists at {target_root}")
+                return 1
+            target_root.rename(previous)
+        try:
+            staging.rename(target_root)
+        except OSError:
+            if previous.exists() and not target_root.exists():
+                previous.rename(target_root)
+            raise
+    print(f"Board copied to {target_root}")
     return 0
 
 

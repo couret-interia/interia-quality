@@ -139,22 +139,25 @@ async function runCli(btn, com) {
   if (! confirm('Launch `interia-quality ' + com + '`?')) {
     return false;
   }
-  const u = `${location.pathname}?run=${com}`;
-  let btnstr = com,
-    str = '💻 Runs in CLI: ' + com,
-    time = 5000;
-  btn.classList.toggle('run');
+  const output = document.createElement('pre');
+  output.style.whiteSpace = 'pre-wrap';
+  btn.disabled = true;
+  btn.classList.add('run');
   try {
-    const res = await fetch(u, {cache: "no-store"});
-    const run = await res.text();
-    console.log(str + '\n' + run + '\n👉 Note: Reload page to see Changes.');
-    str += '<br>' + run.split('\n').join('<br>');
-    str += '<br><br><i>See in your terminal or console (F12)</i> 👀';
-  } catch (e) {
-    console.trace('runCli Error:', e);
+    const query = new URLSearchParams({run: com});
+    const response = await fetch('/webcli.html?' + query, {
+      method: 'POST', headers: {'X-InterIA-Portal': '1'}, cache: 'no-store'
+    });
+    const text = await response.text();
+    output.textContent = response.ok ? text : 'Command failed (' + response.status + ')\n' + text;
+    console.log(com, output.textContent);
+  } catch (error) {
+    output.textContent = 'Could not reach the local portal: ' + error.message;
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('run');
+    showNotification(btn, com, output, 5000);
   }
-  btn.classList.toggle('run');
-  showNotification(btn, btnstr, str, time)
 }
 
 window.webcli = false;
@@ -202,7 +205,8 @@ function showNotification(btn, btnstr, str, time) {
     if (! btn.getAttribute('data-txt')) btn.setAttribute('data-txt', btn.textContent);
     const t = time || 2000;
     btn.textContent = btnstr || '✅ Copied!'
-    notification.innerHTML = str || '✅ Copied code!';
+    if (str instanceof Node) notification.replaceChildren(str);
+    else notification.innerHTML = str || '✅ Copied code!';
     notification.style.display = 'block';
     IDTONOTIF = setTimeout(() => {
         notification.style.display = 'none';
