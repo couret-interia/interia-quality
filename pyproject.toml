@@ -34,7 +34,6 @@ keywords = [
 ]
 
 [project.urls]
-Homepage      = "https://couret-interia.fr"
 Repository    = "https://github.com/couret-interia/interia-quality"
 Issues        = "https://github.com/couret-interia/interia-quality/issues"
 Documentation = "https://github.com/couret-interia/interia-quality/tree/main/docs"
