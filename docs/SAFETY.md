@@ -13,6 +13,10 @@ CDN versions; they remain third-party dependencies loaded by the browser.
 symlinks, overlapping edits and stale snippets, and validates Python syntax.
 All proposed edits are prepared before any write. Each file is replaced
 atomically after creating its first backup; an existing backup is preserved.
+Backups are fully written and flushed before atomic publication. If the
+filesystem cannot create the backup safely, the edit fails without replacement.
+Line ranges must be exact, inclusive positive integers in the original file;
+reversed ranges, strings, booleans and fractional line numbers are rejected.
 This is not a transaction across multiple files: an I/O failure during writes
 can leave earlier files updated. Keep your changes in version control and
 review the diff. Syntax validation does not establish semantic correctness.

@@ -1,0 +1,19 @@
+# Changelog
+
+## 4.0.1 — 2026-12-04
+
+- Return a failing exit status when a quality check fails.
+- Fix `init-board --force` and Python 3.9 scanner imports.
+- Serve the local portal in read-only mode on `127.0.0.1:8765`, restricted to
+  installed assets and named reports. Run editing commands in your terminal.
+- Render untrusted AI and report fields as text; pin browser libraries.
+- Insert docstrings using Python's AST and compile proposed Python edits.
+- Require exact integer line ranges, matching original snippets and confined
+  paths for AI edits. Reject overlapping changes and symlink destinations.
+- Publish complete backups atomically before replacing each source file.
+  Existing backups remain untouched; multi-file edits are not transactional.
+- Test installed wheels on Python 3.9 and 3.12 and browser injection cases.
+
+Migration: HTTP command execution is removed. Rebuild old AI prompts with
+`interia-quality ai-prompt` to obtain the exact line-range instructions.
+Review proposed changes and keep a version-control checkpoint before editing.

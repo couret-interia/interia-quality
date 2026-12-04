@@ -1,5 +1,9 @@
 name: Package regression tests
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -21,6 +25,7 @@ jobs:
       - name: Test the installed wheel outside the checkout
         run: |
           python -m pip install dist/*.whl
+          python -m pip check
           cd "$(mktemp -d)"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
       - name: Install browser regression dependencies
@@ -31,3 +36,9 @@ jobs:
       - name: Reject HTML injection in report views
         if: matrix.python == '3.12'
         run: python tests/check_preview.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.python == '3.12'
+        with:
+          name: python-distributions
+          path: dist/*
+          if-no-files-found: error

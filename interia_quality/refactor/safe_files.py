@@ -31,12 +31,20 @@ def replace_file(path, original, text, backup_suffix):
     backup = path.with_name(path.name + backup_suffix)
     if backup.is_symlink() or (backup.exists() and not backup.is_file()):
         raise ValueError(f'Refusing symlink backup: {backup}')
-    # Exclusive creation prevents overwriting a previous recovery point.
+    # Publish only a fully written backup, without replacing an earlier one.
+    # A failed write/fsync must not leave a partial recovery point behind.
     if not backup.exists():
-        with backup.open('x', encoding='utf-8', newline='') as stream:
-            stream.write(original)
-            stream.flush()
-            os.fsync(stream.fileno())
+        backup_fd, backup_temporary = tempfile.mkstemp(prefix='.' + backup.name, dir=path.parent)
+        try:
+            with os.fdopen(backup_fd, 'w', encoding='utf-8', newline='') as stream:
+                stream.write(original)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # link is atomic and refuses an existing destination, including a
+            # symlink created since the check above. Failure aborts the edit.
+            os.link(backup_temporary, backup)
+        finally:
+            os.unlink(backup_temporary)
     fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:

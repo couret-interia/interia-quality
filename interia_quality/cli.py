@@ -15,9 +15,7 @@ Usage examples:
 from __future__ import annotations
 
 import sys
-import subprocess
 from pathlib import Path
-from typing import Union
 
 import importlib.resources as resources
 
@@ -97,11 +95,7 @@ import socketserver
 import threading
 import webbrowser
 import time
-import re
 from contextlib import suppress
-from urllib.parse import parse_qs
-# https://stackoverflow.com/a/71025791 (https://stackoverflow.com/questions/71024723/is-there-a-python-function-equivalent-to-the-ob-start-and-ob-get-clean-in-ph)
-from io import StringIO
 
 
 class _PortalRequestHandler(http.server.SimpleHTTPRequestHandler):

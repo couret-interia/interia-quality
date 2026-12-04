@@ -26,7 +26,7 @@ Safety rules:
 
 from __future__ import annotations
 
-import re, json
+import json
 from pathlib import Path
 from .safe_files import project_file, replace_file, validate_content
 from typing import Any, Dict, List
@@ -53,52 +53,14 @@ def load_ai_response() -> Dict[str, Any]:
 
 
 def _get_location_lines(edit: dict) -> list[int]:
-    """Extract a [start_line, end_line] pair from an edit's location.
-
-    The location may be a mapping with `start_line`/`end_line` keys or a
-    string containing line numbers. The returned list is ordered so that the
-    end line is always greater than or equal to the start line.
-    """
-    loc = edit.get("location") or {}
-    lines = [0, 0]
-
-    if isinstance(loc, dict):
-        try:
-            start = int(loc.get("start_line") or 0)
-            end = int(loc.get("end_line") or 0)
-        except (TypeError, ValueError):
-            return lines
-        if end < start:
-            end = start
-        return [start, end]
-
-    if isinstance(loc, str):
-        nums = [int(x) for x in re.findall(r'\d+', loc)]
-        if len(nums) >= 2:
-            lines = nums[:2]
-            if lines[1] < lines[0]:
-                lines[1] = lines[0]
-            print(f"🔬 Snippet lines {lines} extracted from 'str' location: {loc}")
-        return lines
-
-    return lines
-
-
-def _end_line(e: Dict[str, Any]) -> int:
-    """Return the end line for an edit and normalise its location.
-
-    When the `location` field is a string, this also updates the edit in
-    place to use a structured mapping with `start_line` and `end_line`.
-
-    - Helper for apply_edits_for_file to sort from bottom to top.
-    - Only one Log message in _get_location_lines() by update object.
-    """
-    start, end = _get_location_lines(e)
-    # Set missing keys
-    loc = e.get("location")
-    if isinstance(loc, str) or loc is None:
-        e["location"] = {"start_line": start, "end_line": end}
-    return end
+    """Require exact, ordered integer line numbers from the response schema."""
+    loc = edit.get("location")
+    if not isinstance(loc, dict):
+        raise ValueError("location must contain integer start_line and end_line")
+    start, end = loc.get("start_line"), loc.get("end_line")
+    if type(start) is not int or type(end) is not int or start < 1 or end < start:
+        raise ValueError("location must contain positive, ordered integer line numbers")
+    return [start, end]
 
 
 def _prepare_edits(path, edits):
@@ -112,7 +74,7 @@ def _prepare_edits(path, edits):
             raise ValueError(f"Overlapping edits in {path}")
         ranges.append((start, end))
     text = original
-    for edit in sorted(edits, key=_end_line, reverse=True):
+    for edit in sorted(edits, key=lambda e: _get_location_lines(e)[1], reverse=True):
         start, end = _get_location_lines(edit)
         old, new = edit.get("old_snippet"), edit.get("new_snippet")
         if not isinstance(old, str) or not old or not isinstance(new, str):

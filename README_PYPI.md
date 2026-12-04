@@ -52,7 +52,7 @@ git clone https://github.com/couret-interia/interia-quality.git
 cd interia-quality
 python -m pip install build
 python -m build
-pip install dist/interia_quality-4.0.0-py3-none-any.whl
+pip install dist/interia_quality-4.0.1-py3-none-any.whl
 ```
 
 ### Brancher le Quality Pack dans un dépôt existant
@@ -289,7 +289,7 @@ git clone https://github.com/couret-interia/interia-quality.git
 cd interia-quality
 python -m pip install build
 python -m build
-pip install dist/interia_quality-4.0.0-py3-none-any.whl
+pip install dist/interia_quality-4.0.1-py3-none-any.whl
 ```
 
 ### Plug the quality pack into an existing repo

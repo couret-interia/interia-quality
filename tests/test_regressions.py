@@ -121,7 +121,33 @@ class RegressionTests(unittest.TestCase):
         with patch('interia_quality.refactor.safe_files.os.fsync', side_effect=OSError('disk error')):
             with self.assertRaises(OSError): ai_apply.apply_all_edits({'edits':[edit]})
         self.assertEqual(Path('code.py').read_bytes(), original)
+        self.assertFalse(Path('code.py.interia-ai-backup').exists())
+        self.assertEqual(list(Path('.').iterdir()), [Path('code.py')])
+        ai_apply.apply_all_edits({'edits':[edit]})
         self.assertEqual(Path('code.py.interia-ai-backup').read_bytes(), original)
+
+    def test_invalid_line_numbers_never_edit_files(self):
+        path = Path('code.py'); path.write_text('value = 1\n')
+        locations = ['lines 1-1', None, {},
+                     {'start_line': 1, 'end_line': 0},
+                     {'start_line': True, 'end_line': 1},
+                     {'start_line': 1.9, 'end_line': 1},
+                     {'start_line': '1', 'end_line': '1'}]
+        for location in locations:
+            with self.subTest(location=location):
+                edit = self.edit(); edit['location'] = location
+                with self.assertRaises(ValueError):
+                    ai_apply.apply_all_edits({'edits':[edit]})
+                self.assertEqual(path.read_text(), 'value = 1\n')
+                self.assertFalse(Path('code.py.interia-ai-backup').exists())
+
+    def test_backup_publication_failure_never_replaces_source(self):
+        path = Path('code.py'); path.write_text('value = 1\n')
+        with patch('interia_quality.refactor.safe_files.os.link', side_effect=OSError('disk error')):
+            with self.assertRaises(OSError):
+                ai_apply.apply_all_edits({'edits':[self.edit()]})
+        self.assertEqual(path.read_text(), 'value = 1\n')
+        self.assertEqual(list(Path('.').iterdir()), [path])
 
     def test_portal_is_read_only_and_confined(self):
         Path('private.txt').write_text('secret')
