@@ -39,6 +39,50 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(cli.run_command('init-board', ['--force']), 0)
         self.assertEqual(board.read_bytes(), content)
 
+    def test_board_copy_failure_preserves_existing_board(self):
+        board = Path('interia_quality/board')
+        board.mkdir(parents=True)
+        previous = board / 'user-customization.html'
+        previous.write_bytes(b'keep my board')
+        with patch.object(Path, 'read_bytes', side_effect=OSError('source read failed')):
+            self.assertEqual(cli.run_command('init-board', ['--force']), 1)
+        self.assertEqual(previous.read_bytes(), b'keep my board')
+        self.assertEqual(list(board.iterdir()), [previous])
+
+    def test_board_publication_failure_restores_existing_board(self):
+        board = Path('interia_quality/board')
+        board.mkdir(parents=True)
+        previous = board / 'user-customization.html'
+        previous.write_bytes(b'keep my board')
+        real_replace = os.replace
+
+        def fail_publication(source, destination):
+            if Path(source).name == 'prepared':
+                raise OSError('publication failed')
+            return real_replace(source, destination)
+
+        with patch('interia_quality.cli.os.replace', side_effect=fail_publication):
+            self.assertEqual(cli.run_command('init-board', ['--force']), 1)
+        self.assertEqual(previous.read_bytes(), b'keep my board')
+        self.assertEqual(list(board.parent.iterdir()), [board])
+
+    def test_board_failed_restoration_keeps_recovery_copy(self):
+        board = Path('interia_quality/board')
+        board.mkdir(parents=True)
+        (board / 'user-customization.html').write_bytes(b'keep my board')
+        real_replace = os.replace
+
+        def fail_publication_and_restoration(source, destination):
+            if Path(source).name in ('prepared', 'previous'):
+                raise OSError('rename failed')
+            return real_replace(source, destination)
+
+        with patch('interia_quality.cli.os.replace', side_effect=fail_publication_and_restoration):
+            self.assertEqual(cli.run_command('init-board', ['--force']), 1)
+        recovery = list(board.parent.glob('.interia-board-*/previous/user-customization.html'))
+        self.assertEqual(len(recovery), 1)
+        self.assertEqual(recovery[0].read_bytes(), b'keep my board')
+
     def test_latex_doctor_checks_labels_and_unused_macro_names(self):
         path = Path('paper.tex')
         path.write_text('\n'.join([
@@ -175,6 +219,52 @@ class RegressionTests(unittest.TestCase):
                 ai_apply.apply_all_edits({'edits':[self.edit()]})
         self.assertEqual(path.read_text(), 'value = 1\n')
         self.assertEqual(list(Path('.').iterdir()), [path])
+
+    def test_edit_refuses_changes_during_staging(self):
+        path = Path('code.py')
+        original = b'value = 1\n'
+        concurrent = b'value = 99\n'
+        path.write_bytes(original)
+        real_fsync = os.fsync
+        calls = 0
+
+        def mutate_after_staging(fd):
+            nonlocal calls
+            real_fsync(fd)
+            calls += 1
+            if calls == 2:
+                path.write_bytes(concurrent)
+
+        with patch('interia_quality.refactor.safe_files.os.fsync', side_effect=mutate_after_staging):
+            with self.assertRaisesRegex(ValueError, 'changed during preparation'):
+                ai_apply.apply_all_edits({'edits': [self.edit()]})
+        self.assertEqual(path.read_bytes(), concurrent)
+        backup = Path('code.py.interia-ai-backup')
+        self.assertEqual(backup.read_bytes(), original)
+        self.assertEqual(set(Path('.').iterdir()), {path, backup})
+
+    def test_edit_rechecks_symlink_after_staging(self):
+        path = Path('code.py')
+        path.write_text('value = 1\n')
+        other = Path('other.py')
+        other.write_text('value = 99\n')
+        real_fsync = os.fsync
+        calls = 0
+
+        def substitute_symlink(fd):
+            nonlocal calls
+            real_fsync(fd)
+            calls += 1
+            if calls == 2:
+                path.unlink()
+                path.symlink_to(other)
+
+        with patch('interia_quality.refactor.safe_files.os.fsync', side_effect=substitute_symlink):
+            with self.assertRaisesRegex(ValueError, 'Symlink'):
+                ai_apply.apply_all_edits({'edits': [self.edit()]})
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(other.read_text(), 'value = 99\n')
+        self.assertEqual(set(Path('.').iterdir()), {path, other, Path('code.py.interia-ai-backup')})
 
     def test_unknown_options_never_dispatch_mutating_commands(self):
         for command, function in [('ai-apply', '_run_ai_apply'),

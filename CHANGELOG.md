@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Stage the complete board before `init-board --force` replaces an existing
+  installation. Restore the old board after a failed publication, or retain
+  and identify its recovery directory if restoration fails.
+- Recheck source paths, metadata and bytes after staging file edits, so a
+  detected concurrent change is not overwritten. This remains a precondition
+  check, not an atomic compare-and-swap or a concurrency lock.
+
 ## 4.0.1 — 2026-12-04
 
 - Return a failing exit status when a quality check fails.
