@@ -3,6 +3,8 @@ Build a refactor plan for Python and Markdown files.
 
 Creates a refactor_plan.json file with a structured summary.
 """
+from __future__ import annotations
+
 
 import json
 from pathlib import Path
