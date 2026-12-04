@@ -9,6 +9,7 @@ import threading
 import unittest
 from unittest.mock import patch
 from interia_quality import cli, engine
+from interia_quality.doctor import latex_doctor
 from interia_quality.refactor import apply, ai_apply
 
 
@@ -37,6 +38,32 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(board.read_text(), 'changed')
         self.assertEqual(cli.run_command('init-board', ['--force']), 0)
         self.assertEqual(board.read_bytes(), content)
+
+    def test_latex_doctor_checks_labels_and_unused_macro_names(self):
+        path = Path('paper.tex')
+        path.write_text('\n'.join([
+            r'\section{Introduction}',
+            r'\begin{figure}',
+            r'\end{figure}',
+            r'\newcommand{\result}{value}',
+            r'\newcommand{\resultSummary}{summary}',
+            r'\resultSummary',
+        ]), encoding='utf-8')
+        issues = latex_doctor.scan_tex_file(path)
+        self.assertEqual(
+            [(issue['type'], issue['line']) for issue in issues],
+            [('section_without_label', 1), ('environment_without_label', 2),
+             ('unused_macro', None)],
+        )
+        self.assertIn(r'\result ', issues[-1]['message'])
+
+        path.write_text('\n'.join([
+            r'\section{Results}\label{sec:results}',
+            r'\begin{figure}',
+            r'\label{fig:results}',
+            r'\end{figure}',
+        ]), encoding='utf-8')
+        self.assertEqual(latex_doctor.scan_tex_file(path), [])
 
     def test_docstrings_multiline_async_nested_and_inline(self):
         src = ('def f(\n    value: int,\n):\n    return value\n\n'
