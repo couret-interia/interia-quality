@@ -562,3 +562,8 @@ This project is licensed under the MIT License — see `LICENSE` for details.
 ---
 
 </details>
+
+## Portal and edit safety
+
+The local portal is read-only on `127.0.0.1:8765`. Run commands in the terminal.
+See [the safety and backup behavior](docs/SAFETY.md) before applying edits.

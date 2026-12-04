@@ -54,7 +54,7 @@ async function main() {
     card.className = "card";
     card.innerHTML = `
       <h2>⚠️ Missing references</h2>
-      <p class="cite-list">${missing.map(k => `<code>${k}</code>`).join(" ")}</p>
+      <p class="cite-list">${missing.map(k => `<code>${escapeHtml(k)}</code>`).join(" ")}</p>
     `;
     container.appendChild(card);
   }
@@ -67,7 +67,7 @@ async function main() {
     card.innerHTML = `
       <h2>📚 Unused references</h2>
       <p class="small">(showing first ${display.length}${unused.length > 20 ? " of "+unused.length : ""})</p>
-      <p class="cite-list">${display.map(k => `<code>${k}</code>`).join(" ")}</p>
+      <p class="cite-list">${display.map(k => `<code>${escapeHtml(k)}</code>`).join(" ")}</p>
     `;
     container.appendChild(card);
   }
@@ -78,7 +78,7 @@ async function main() {
     card.className = "card";
     card.innerHTML = `
       <h2>🌟 Cited & defined references</h2>
-      <p class="cite-list">${cited.map(k => `<code>${k}</code>`).join(" ")}</p>
+      <p class="cite-list">${cited.map(k => `<code>${escapeHtml(k)}</code>`).join(" ")}</p>
     `;
     container.appendChild(card);
   }
@@ -92,7 +92,7 @@ async function main() {
 
   for (const [fname, cites] of Object.entries(cpf)) {
     const li = document.createElement("li");
-    li.innerHTML = `<b>${fname}</b>: ${cites.length} citations`;
+    li.innerHTML = `<b>${escapeHtml(fname)}</b>: ${cites.length} citations`;
     list.appendChild(li);
   }
 

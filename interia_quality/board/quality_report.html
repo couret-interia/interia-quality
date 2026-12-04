@@ -57,7 +57,7 @@ async function main() {
 
     html += `
       <div class="card">
-        <h2>${key}</h2>
+        <h2>${escapeHtml(key)}</h2>
         <p class="${ok ? 'ok' : 'fail'}">
           ${ok ? "✔ Passed" : "✖ Issues found"}
         </p>`;

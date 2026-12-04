@@ -1,0 +1,200 @@
+import ast
+import contextlib
+import http.client
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+from interia_quality import cli, engine
+from interia_quality.refactor import apply, ai_apply
+
+
+class RegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.previous = Path.cwd()
+        self.temporary = tempfile.TemporaryDirectory()
+        os.chdir(self.temporary.name)
+
+    def tearDown(self):
+        os.chdir(self.previous)
+        self.temporary.cleanup()
+
+    def test_quality_exit_follows_report(self):
+        for ok, status in [(True, 0), (False, 1)]:
+            with patch.object(engine, 'run_all', return_value={'example': {'ok': ok}}):
+                self.assertEqual(cli.run_command('check', []), status)
+                self.assertEqual(json.loads(Path('quality_report.json').read_text())['example']['ok'], ok)
+
+    def test_board_install_and_force(self):
+        self.assertEqual(cli.run_command('init-board', []), 0)
+        board = Path('interia_quality/board/interia_portal.html')
+        content = board.read_bytes()
+        board.write_text('changed')
+        self.assertEqual(cli.run_command('init-board', []), 1)
+        self.assertEqual(board.read_text(), 'changed')
+        self.assertEqual(cli.run_command('init-board', ['--force']), 0)
+        self.assertEqual(board.read_bytes(), content)
+
+    def test_docstrings_multiline_async_nested_and_inline(self):
+        src = ('def f(\n    value: int,\n):\n    return value\n\n'
+               'async def g():\n    return 2\n\n'
+               'def h(): return 3\n\n'
+               'def outer():\n    @staticmethod\n    def inner():\n        return 4\n    return inner()\n')
+        path = Path('code.py'); path.write_text(src)
+        functions = [n for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        plan = {'python': [{'type':'missing_docstring', 'file':str(path), 'lines':[n.lineno,n.end_lineno], 'function':n.name} for n in functions]}
+        apply.apply_docstring_suggestions(plan)
+        text = path.read_text(); compile(text, str(path), 'exec')
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.assertIsNotNone(ast.get_docstring(node))
+        self.assertEqual(Path('code.py.interia-refactor-backup').read_text(), src)
+
+    def edit(self, file='code.py', new='value = 2'):
+        return {'file':file, 'location':{'start_line':1,'end_line':1}, 'old_snippet':'value = 1', 'new_snippet':new}
+
+    def test_docstring_preserves_physical_lines_and_missing_final_newline(self):
+        for ending in (b'\r\n', b'\n', b'\r'):
+            with self.subTest(ending=ending):
+                path = Path('physical.py')
+                original = ending.join([b'# page\x0cbreak', b'def f():', b'    return 7'])
+                path.write_bytes(original)
+                plan = {'python': [{'type': 'missing_docstring', 'file': path.name,
+                                    'lines': [2, 3], 'function': 'f'}]}
+                apply.apply_docstring_suggestions(plan)
+                self.assertEqual(path.read_bytes(), original.replace(
+                    b'    return', b'    """TODO: add docstring."""' + ending + b'    return'))
+                backup = Path(path.name + '.interia-refactor-backup')
+                self.assertEqual(backup.read_bytes(), original)
+                backup.unlink()
+
+    def test_ai_validation_before_any_write_and_backup_preserved(self):
+        path = Path('code.py'); path.write_text('value = 1\n')
+        for name in ['../escape.py', str(path.resolve()), '.git/config']:
+            with self.assertRaises(ValueError):
+                ai_apply.apply_all_edits({'edits':[self.edit(), self.edit(name)]})
+            self.assertEqual(path.read_text(), 'value = 1\n')
+        with self.assertRaises(SyntaxError):
+            ai_apply.apply_all_edits({'edits':[self.edit(new='def broken(')]})
+        self.assertFalse(Path('code.py.interia-ai-backup').exists())
+        ai_apply.apply_all_edits({'edits':[self.edit()]})
+        self.assertEqual(path.read_text(), 'value = 2\n')
+        backup = Path('code.py.interia-ai-backup')
+        self.assertEqual(backup.read_text(), 'value = 1\n')
+        edit = self.edit(new='value = 3'); edit['old_snippet']='value = 2'
+        ai_apply.apply_all_edits({'edits':[edit]})
+        self.assertEqual(backup.read_text(), 'value = 1\n')
+
+    def test_symlinks_stale_and_overlapping_edits_rejected(self):
+        Path('code.py').write_text('value = 1\n')
+        Path('link.py').symlink_to('code.py')
+        Path('code.py.interia-ai-backup').symlink_to('code.py')
+        for edits in [[self.edit('link.py')], [self.edit(),self.edit()], [self.edit()]]:
+            with self.assertRaises(ValueError): ai_apply.apply_all_edits({'edits':edits})
+        Path('code.py.interia-ai-backup').unlink()
+        stale=self.edit(); stale['old_snippet']='other = 1'
+        with self.assertRaises(ValueError): ai_apply.apply_all_edits({'edits':[stale]})
+        self.assertEqual(Path('code.py').read_text(), 'value = 1\n')
+
+    def test_plan_and_apply_round_trip(self):
+        from interia_quality.refactor import plan
+        Path('roundtrip.py').write_text('def f(\n    value,\n):\n    return value\n')
+        self.assertEqual(plan.main(), 0)
+        self.assertEqual(apply.main(), 0)
+        self.assertEqual(ast.get_docstring(ast.parse(Path('roundtrip.py').read_text()).body[0]), 'TODO: add docstring.')
+
+    def test_invalid_second_file_prevents_first_write(self):
+        Path('code.py').write_text('value = 1\n')
+        Path('second.py').write_text('value = 1\n')
+        with self.assertRaises(SyntaxError):
+            ai_apply.apply_all_edits({'edits':[self.edit(), self.edit('second.py', 'def broken(')]})
+        self.assertEqual(Path('code.py').read_text(), 'value = 1\n')
+        self.assertFalse(Path('code.py.interia-ai-backup').exists())
+
+    def test_backup_failure_prevents_replacement_and_preserves_crlf(self):
+        original = b'value = 1\r\n'
+        Path('code.py').write_bytes(original)
+        edit = self.edit(); edit['old_snippet'] = 'value = 1\r\n'
+        with patch('interia_quality.refactor.safe_files.os.fsync', side_effect=OSError('disk error')):
+            with self.assertRaises(OSError): ai_apply.apply_all_edits({'edits':[edit]})
+        self.assertEqual(Path('code.py').read_bytes(), original)
+        self.assertFalse(Path('code.py.interia-ai-backup').exists())
+        self.assertEqual(list(Path('.').iterdir()), [Path('code.py')])
+        ai_apply.apply_all_edits({'edits':[edit]})
+        self.assertEqual(Path('code.py.interia-ai-backup').read_bytes(), original)
+
+    def test_invalid_line_numbers_never_edit_files(self):
+        path = Path('code.py'); path.write_text('value = 1\n')
+        locations = ['lines 1-1', None, {},
+                     {'start_line': 1, 'end_line': 0},
+                     {'start_line': True, 'end_line': 1},
+                     {'start_line': 1.9, 'end_line': 1},
+                     {'start_line': '1', 'end_line': '1'}]
+        for location in locations:
+            with self.subTest(location=location):
+                edit = self.edit(); edit['location'] = location
+                with self.assertRaises(ValueError):
+                    ai_apply.apply_all_edits({'edits':[edit]})
+                self.assertEqual(path.read_text(), 'value = 1\n')
+                self.assertFalse(Path('code.py.interia-ai-backup').exists())
+
+    def test_backup_publication_failure_never_replaces_source(self):
+        path = Path('code.py'); path.write_text('value = 1\n')
+        with patch('interia_quality.refactor.safe_files.os.link', side_effect=OSError('disk error')):
+            with self.assertRaises(OSError):
+                ai_apply.apply_all_edits({'edits':[self.edit()]})
+        self.assertEqual(path.read_text(), 'value = 1\n')
+        self.assertEqual(list(Path('.').iterdir()), [path])
+
+    def test_unknown_options_never_dispatch_mutating_commands(self):
+        for command, function in [('ai-apply', '_run_ai_apply'),
+                                  ('refactor-apply', '_run_refactor_apply'),
+                                  ('init-board', '_copy_board_tree')]:
+            with self.subTest(command=command), patch.object(cli, function) as run:
+                self.assertEqual(cli.run_command(command, ['--dry-run']), 1)
+                run.assert_not_called()
+
+    def test_ai_edits_use_physical_lines_and_preserve_terminators(self):
+        for ending in ('\n', '\r\n', '\r'):
+            with self.subTest(ending=repr(ending)):
+                path = Path('physical.py')
+                original = '# page\fbreak' + ending + 'value = 1' + ending
+                path.write_bytes(original.encode())
+                edit = self.edit(path.name)
+                edit['location'] = {'start_line': 2, 'end_line': 2}
+                ai_apply.apply_all_edits({'edits': [edit]})
+                self.assertEqual(path.read_bytes(), original.replace('value = 1', 'value = 2').encode())
+                Path(path.name + '.interia-ai-backup').unlink()
+
+    def test_portal_is_read_only_and_confined(self):
+        Path('private.txt').write_text('secret')
+        Path('quality_report.json').write_text('{}')
+        Path('ai_response.json').symlink_to('private.txt')
+        server=cli._start_portal_server(0)
+        thread=threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            def request(path, method='GET', headers=None):
+                client=http.client.HTTPConnection(*server.server_address)
+                client.request(method,path,headers=headers or {})
+                response=client.getresponse(); result=(response.status,dict(response.getheaders()),response.read())
+                client.close(); return result
+            self.assertEqual(request('/quality_report.json')[0],200)
+            self.assertEqual(request('/interia_quality/board/ai_preview.html')[0],200)
+            for path in ['/private.txt','/.git/config','/','/ai_response.json','/%2e%2e/private.txt','/webcli.html']:
+                self.assertEqual(request(path)[0],404)
+            with patch.object(cli, 'run_command') as run:
+                self.assertEqual(request('/?run=ai-apply')[0],405)
+                self.assertEqual(request('/',method='POST')[0],405)
+                run.assert_not_called()
+            self.assertEqual(request('/quality_report.json',headers={'Host':'evil.test'})[0],403)
+            self.assertEqual(request('/quality_report.json',headers={'Origin':'https://evil.test'})[0],403)
+            self.assertNotIn('Access-Control-Allow-Origin',request('/quality_report.json')[1])
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+
+
+if __name__ == '__main__':
+    unittest.main()

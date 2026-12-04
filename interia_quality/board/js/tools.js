@@ -70,7 +70,7 @@ const HLJS_DEF = 'cybertopia-dimmer', // ir-black paraiso-dark
     'markdown',
     'latex'
   ],
-  HLJS_U = 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@latest/build/';
+  HLJS_U = 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/';
 
 // Inject hljs default theme
 let h = HLJS_U + 'styles/' + HLJS_DEF + '.min.css';
@@ -722,7 +722,7 @@ for(let i = 0; i < tfs.length; ++i) {
 
 /* --- jsdiff --- */
 
-addJsInDom('https://cdn.jsdelivr.net/npm/diff@8.0.2/dist/diff.min.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
+addJsInDom('https://cdn.jsdelivr.net/npm/diff@9.0.0/dist/diff.min.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
 console.log("🧩 jsdiff on load");
 
 window.addEventListener('load', function () {
@@ -896,9 +896,9 @@ for (var i = 0; i < radio.length; i++) {
 // diffInit end
 
 
-// <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.36/src-min-noconflict/ace.js">< /script>
+// <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.45.2/src-min-noconflict/ace.js">< /script>
 // document.write('<script src="' + h.replace('/', '\/') + '"><\/script>');
-addJsInDom('https://cdn.jsdelivr.net/npm/ace-builds@1.36/src-min-noconflict/ace.js', true, true);
+addJsInDom('https://cdn.jsdelivr.net/npm/ace-builds@1.45.2/src-min-noconflict/ace.js', true, true);
 
 /* --- Ace --- */
 
@@ -1448,7 +1448,7 @@ async function getSnippetFrom(btn, json, file, start) {
 
 /* --- JSON Editor --- */
 
-addJsInDom('https://bgrins.github.io/filereader.js/filereader.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
+addJsInDom('https://cdn.jsdelivr.net/gh/bgrins/filereader.js@107f68c3b99d7ec0f3cba9c0baabfb03067650b5/filereader.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
 console.log("🧩 filereaderjs on load");
 addJsInDom('https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2014-11-29/FileSaver.min.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
 console.log("🧩 FileSaverjs on load");
@@ -1458,7 +1458,7 @@ console.log("🧩 FileSaverjs on load");
 
 // Or use it through a CDN (not recommended for use in production):
 // import { createJSONEditor } from 'https://unpkg.com/vanilla-jsoneditor/standalone.js'
-import { createJSONEditor } from 'https://cdn.jsdelivr.net/npm/vanilla-jsoneditor/standalone.js'
+import { createJSONEditor } from 'https://cdn.jsdelivr.net/npm/vanilla-jsoneditor@3.13.1/standalone.js'
 
 console.log("🧩 JSONeditor standalone js init!");
 

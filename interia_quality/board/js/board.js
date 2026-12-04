@@ -2,7 +2,7 @@
 const BASE_URL = base_path();
 
 // Init with `page_name.html…` (to prepare to inject cosmos_map.json message helper)
-document.querySelector('h1').insertAdjacentHTML('beforeend', '<i id="repo">' + basename('' + window.location.href) + '…</i>');
+document.querySelector('h1').insertAdjacentHTML('beforeend', '<i id="repo">' + escapeHtml(basename('' + window.location.href)) + '…</i>');
 // Add link style (default)
 addCssLinkInHead(base_href + 'themes/board.css', '', false, function() {
   // Show body (remove plank loader)
@@ -134,61 +134,8 @@ const bootstrap = function (evt) {
 };
 window.document.addEventListener("readystatechange", bootstrap);
 
-// Launch CLI commands on board pages (Only served by interia-quality portal)
-async function runCli(btn, com) {
-  if (! confirm('Launch `interia-quality ' + com + '`?')) {
-    return false;
-  }
-  const u = `${location.pathname}?run=${com}`;
-  let btnstr = com,
-    str = '💻 Runs in CLI: ' + com,
-    time = 5000;
-  btn.classList.toggle('run');
-  try {
-    const res = await fetch(u, {cache: "no-store"});
-    const run = await res.text();
-    console.log(str + '\n' + run + '\n👉 Note: Reload page to see Changes.');
-    str += '<br>' + run.split('\n').join('<br>');
-    str += '<br><br><i>See in your terminal or console (F12)</i> 👀';
-  } catch (e) {
-    console.trace('runCli Error:', e);
-  }
-  btn.classList.toggle('run');
-  showNotification(btn, btnstr, str, time)
-}
-
+// The portal is read-only. Run commands explicitly in the terminal.
 window.webcli = false;
-async function onCli() {
-  const reswebcli = await fetch('/webcli.html', {cache: "no-store"});
-  if(reswebcli.ok && reswebcli.status == 200) {
-    console.log('🟢 Run Commands in all web page is ON');
-    window.webcli = true;
-    const _CLI_COMMANDS = [
-      'check',
-      'refactor-plan',
-      'refactor-apply',
-      'ai-request',
-      'ai-prompt',
-      'ai-summary',
-      'ai-apply',
-      'cosmos-map',
-      'cosmos-timelapse',
-      'latex-galaxy',
-      'latex-explorer',
-      'bib-galaxy'
-    ];
-    let cli_links = '';
-    _CLI_COMMANDS.forEach(s => {
-      cli_links += `<button onclick="runCli(this, '${s}');" class="btn-tiny btn-cli" title="Click to Run ${s} like in CLI">${s}</button>`;
-    })
-    document.body.insertAdjacentHTML('afterbegin', `<details class="top-bar cli-commands">
-  <summary title="Toggle One Click Commands Launcher">🖰</summary>
-  <div class="card">${cli_links}</div>
-</details>`);
-  }
-}
-onCli();
-
 
 /* --- notification (copy by default) --- */
 
@@ -202,7 +149,7 @@ function showNotification(btn, btnstr, str, time) {
     if (! btn.getAttribute('data-txt')) btn.setAttribute('data-txt', btn.textContent);
     const t = time || 2000;
     btn.textContent = btnstr || '✅ Copied!'
-    notification.innerHTML = str || '✅ Copied code!';
+    notification.textContent = str || '✅ Copied code!';
     notification.style.display = 'block';
     IDTONOTIF = setTimeout(() => {
         notification.style.display = 'none';

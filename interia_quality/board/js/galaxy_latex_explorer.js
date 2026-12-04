@@ -63,11 +63,11 @@ async function main() {
       const dy = my - p.y;
       if (dx*dx + dy*dy <= p.radius * p.radius) {
         hoverInfo.innerHTML = `
-          <b>${p.fname}</b><br>
-          score=${p.stats.score}<br>
-          sections=${p.stats.sections}, labels=${p.stats.labels}<br>
-          macros used=${p.stats.macros_used_total}<br>
-          citations=${p.stats.citations_total}
+          <b>${escapeHtml(p.fname)}</b><br>
+          score=${escapeHtml(p.stats.score)}<br>
+          sections=${escapeHtml(p.stats.sections)}, labels=${escapeHtml(p.stats.labels)}<br>
+          macros used=${escapeHtml(p.stats.macros_used_total)}<br>
+          citations=${escapeHtml(p.stats.citations_total)}
         `;
         return;
       }

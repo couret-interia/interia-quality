@@ -85,8 +85,9 @@ Important constraints for the JSON edits:
   - "new_snippet": the modified code/text,
   - "rationale": short explanation (1–3 lines).
 
-- "start_line" / "end_line" are approximate and mainly used as hints.
-  The tool applies edits using the exact content of "old_snippet".
+- "start_line" / "end_line" must be exact, inclusive integer line numbers
+  in the original file. "old_snippet" must match the complete lines in that
+  range, including indentation. The tool rejects stale or approximate ranges.
 
 - If you propose several edits in the same file:
   - DO NOT create overlapping regions (they should not touch or intersect).
