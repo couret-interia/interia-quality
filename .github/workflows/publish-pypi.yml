@@ -6,7 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload the tested 4.0.1 distributions to PyPI
+        description: Verify and upload the existing GitHub release files to PyPI
+        type: boolean
+        default: false
+      verify_release:
+        description: Verify the existing GitHub release files when publish is false
         type: boolean
         default: false
       attach_to_release:
@@ -25,23 +29,45 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: inputs.publish != true && inputs.verify_release != true
         with:
           ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: inputs.publish != true && inputs.verify_release != true
         with:
           python-version: '3.12'
       - name: Build the tagged source distribution and wheel
+        if: inputs.publish != true && inputs.verify_release != true
         run: |
           python -m pip install build==1.6.1 setuptools==77.0.3 wheel==0.48.0
           python -m build --no-isolation
           test -s dist/interia_quality-4.0.1.tar.gz
           test -s dist/interia_quality-4.0.1-py3-none-any.whl
           sha256sum dist/*
+      - name: Download and verify the existing GitHub release files
+        if: inputs.publish || inputs.verify_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MANIFEST_SHA256: 4d8584630c3e4fb3ca50521bf9c82cd531e787a1bcebc861eb797864753fbeda
+        run: |
+          tag=v4.0.1
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)
+          test "$tag_sha" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .draft)" = false
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern interia_quality-4.0.1-py3-none-any.whl \
+            --pattern interia_quality-4.0.1.tar.gz \
+            --pattern SHA256SUMS.txt
+          cd dist
+          printf '%s  SHA256SUMS.txt\n' "$RELEASE_MANIFEST_SHA256" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: interia-quality-4.0.1-distributions
-          path: dist/
+          path: |
+            dist/interia_quality-4.0.1-py3-none-any.whl
+            dist/interia_quality-4.0.1.tar.gz
           if-no-files-found: error
 
   validate-distribution:
@@ -51,6 +77,9 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.9', '3.12']
+        distribution:
+          - interia_quality-4.0.1-py3-none-any.whl
+          - interia_quality-4.0.1.tar.gz
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -63,9 +92,11 @@ jobs:
         with:
           name: interia-quality-4.0.1-distributions
           path: dist/
-      - name: Validate the installed wheel outside the checkout
+      - name: Validate the installed distribution outside the checkout
+        env:
+          DISTRIBUTION: ${{ matrix.distribution }}
         run: |
-          python -m pip install dist/interia_quality-4.0.1-py3-none-any.whl
+          python -m pip install "dist/$DISTRIBUTION"
           python -m pip check
           cd "$RUNNER_TEMP"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
@@ -86,6 +117,47 @@ jobs:
           name: interia-quality-4.0.1-distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - name: Verify the published PyPI SHA-256 checksums
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import time
+          from pathlib import Path
+          from urllib.error import HTTPError, URLError
+          from urllib.request import urlopen
+
+          expected = {
+              name: hashlib.sha256(Path("dist", name).read_bytes()).hexdigest()
+              for name in (
+                  "interia_quality-4.0.1-py3-none-any.whl",
+                  "interia_quality-4.0.1.tar.gz",
+              )
+          }
+          url = "https://pypi.org/pypi/interia-quality/4.0.1/json"
+          for attempt in range(8):
+              try:
+                  with urlopen(url, timeout=10) as response:
+                      files = json.load(response)["urls"]
+              except HTTPError as error:
+                  if error.code not in (404, 429, 500, 502, 503, 504):
+                      raise
+              except (URLError, TimeoutError):
+                  pass
+              else:
+                  published = {entry["filename"]: entry["digests"]["sha256"] for entry in files}
+                  for name, digest in published.items():
+                      if expected.get(name) != digest:
+                          raise SystemExit(f"Unexpected filename or SHA-256 on PyPI: {name}")
+                  if published == expected:
+                      for name, digest in published.items():
+                          print(f"{digest}  {name}")
+                      break
+              if attempt < 7:
+                  time.sleep(5)
+          else:
+              raise SystemExit("PyPI does not list both verified release files yet.")
+          PY
 
   attach-to-github-release:
     needs: validate-distribution
