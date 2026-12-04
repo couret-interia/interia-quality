@@ -1,5 +1,6 @@
 """Confine edits to regular project files and replace only validated content."""
 import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -26,6 +27,7 @@ def replace_file(path, original, text, backup_suffix):
     """Preserve the first backup, then atomically replace one unchanged file."""
     path = project_file(path.relative_to(Path.cwd().resolve()))
     validate_content(path, text)
+    source_stat = path.stat()
     if path.read_bytes().decode('utf-8') != original:
         raise ValueError(f'File changed during preparation: {path}')
     backup = path.with_name(path.name + backup_suffix)
@@ -51,7 +53,16 @@ def replace_file(path, original, text, backup_suffix):
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(temporary, path.stat().st_mode)
+        os.chmod(temporary, stat.S_IMODE(source_stat.st_mode))
+        # Staging and flushing can take time. Do not overwrite an editor's
+        # changes made since the initial check, or follow a replaced path.
+        # This is a final precondition check, not an atomic compare-and-swap.
+        path = project_file(path.relative_to(Path.cwd().resolve()))
+        current_stat = path.stat()
+        identity = ('st_dev', 'st_ino', 'st_size', 'st_mode', 'st_mtime_ns', 'st_ctime_ns')
+        if (any(getattr(current_stat, key) != getattr(source_stat, key) for key in identity)
+                or path.read_bytes().decode('utf-8') != original):
+            raise ValueError(f'File changed during preparation: {path}')
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):

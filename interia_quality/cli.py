@@ -14,7 +14,10 @@ Usage examples:
 
 from __future__ import annotations
 
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import importlib.resources as resources
@@ -245,7 +248,8 @@ def _copy_board_tree(force: bool = False) -> int:
     This is useful when the package was installed via pip and we want the
     HTML/CSS/JS locally in a repo.
 
-    If force=True and the target directory already exists, it will be removed first.
+    Copy completely before replacing an existing board. Restore the previous
+    directory if publication fails; keep it recoverable if restoration fails.
     """
     target_root = Path.cwd() / "interia_quality" / "board"
 
@@ -260,11 +264,12 @@ def _copy_board_tree(force: bool = False) -> int:
         print("Board assets are already available in this source checkout.")
         return 0
     if target_root.exists():
+        if not target_root.is_dir():
+            print("Refusing a board destination that is not a directory.")
+            return 1
         if not force:
             print("Board already exists. Use init-board --force to replace it.")
             return 1
-        import shutil
-        shutil.rmtree(target_root)
 
     def copy_traversable(src, dst: Path) -> None:
         """Recursively copy a Traversable tree into a local filesystem directory."""
@@ -275,8 +280,42 @@ def _copy_board_tree(force: bool = False) -> int:
             else:
                 (dst / entry.name).write_bytes(entry.read_bytes())
 
-    print(f"📁 Copying board assets into {target_root}")
-    copy_traversable(board_root, target_root)
+    staging = None
+    installed = False
+    try:
+        target_root.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".interia-board-", dir=target_root.parent))
+        prepared, previous = staging / "prepared", staging / "previous"
+        print(f"📁 Copying board assets into {target_root}")
+        copy_traversable(board_root, prepared)
+        # Recheck after the copy; a new destination must not be overwritten
+        # without --force, and symlinks are never valid destinations.
+        if any(p.is_symlink() for p in (target_root, target_root.parent)):
+            raise OSError("Board destination became a symlink during preparation")
+        if target_root.exists():
+            if not force or not target_root.is_dir():
+                raise OSError("Board destination changed during preparation")
+            os.replace(target_root, previous)
+        try:
+            os.replace(prepared, target_root)
+            installed = True
+        except BaseException:
+            if previous.exists():
+                try:
+                    os.replace(previous, target_root)
+                except OSError as exc:
+                    print(f"Previous board retained at {previous}; restoration failed: {exc}")
+            raise
+    except OSError as exc:
+        print(f"Unable to install board: {exc}")
+        return 1
+    finally:
+        # Never delete the only recovery copy after a failed publication.
+        if staging is not None and (installed or not (staging / "previous").exists()):
+            try:
+                shutil.rmtree(staging)
+            except OSError as exc:
+                print(f"Temporary board files retained at {staging}: {exc}")
     print("✅ Board copied. You can now open files under interia_quality/board/ in this repo.")
     return 0
 
