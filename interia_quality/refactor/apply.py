@@ -1,70 +1,79 @@
-"""
-Apply safe refactor suggestions from refactor_plan.json.
+"""Apply basic docstring suggestions from the local refactor plan."""
 
-For now:
-- add a minimal docstring template for functions without docstring.
-"""
-
+import ast
 import json
+from collections import defaultdict
 from pathlib import Path
 
-def apply_docstring_suggestions(plan: dict):
-    """
-    Apply basic refactor actions related to missing docstrings.
+from ._files import project_file, replace_file
 
-    Currently, this inserts a minimal TODO docstring template in functions
-    flagged as missing a docstring.
-    """
+
+def apply_docstring_suggestions(plan: dict) -> int:
+    root = Path.cwd().resolve()
+    files = defaultdict(set)
+    failed = False
     for item in plan.get("python", []):
+        if not isinstance(item, dict):
+            failed = True
+            continue
         if item.get("type") != "missing_docstring":
             continue
+        try:
+            path = project_file(item["file"], root)
+            name, line = item["function"], item["lines"][0]
+            if path.suffix != ".py" or not isinstance(name, str) or type(line) is not int:
+                raise ValueError("Invalid Python suggestion")
+            files[path].add((name, line))
+        except (KeyError, IndexError, TypeError, OSError, RuntimeError, ValueError) as error:
+            print(f"⚠️ Refactor suggestion rejected: {error}")
+            failed = True
 
-        file_path = Path(item["file"])
-        if not file_path.exists():
-            continue
+    for path, suggestions in files.items():
+        try:
+            original = path.read_bytes()
+            source = original.decode("utf-8")
+            lines = source.splitlines(keepends=True)
+            insertions = []
+            for node in ast.walk(ast.parse(source)):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if (node.name, node.lineno) not in suggestions or ast.get_docstring(node) is not None:
+                    continue
+                first = node.body[0]
+                decorators = getattr(first, "decorator_list", [])
+                index = min([first.lineno, *(item.lineno for item in decorators)]) - 1
+                indentation = lines[index][:len(lines[index]) - len(lines[index].lstrip(" \t"))]
+                inline_body = index + 1 == first.lineno and first.col_offset != len(indentation)
+                if inline_body or not indentation or index == node.lineno - 1:
+                    print(f"ℹ️ Skipped one-line function {node.name} in {path.name}.")
+                    continue
+                newline = "\r\n" if lines[index].endswith("\r\n") else "\n"
+                docstring = f"TODO: add docstring. ({path.stem}.{node.name})"
+                insertions.append((index, indentation + repr(docstring) + newline))
 
-        src = file_path.read_text(encoding="utf-8")
-        lines = src.splitlines()
-
-        # On insère la docstring juste après la ligne de définition.
-        fun_start = item["lines"][0]
-        # Attention : ce heuristique est volontairement simple.
-        insert_at = fun_start  # ligne après "def ..."
-
-        # On regarde la ligne de définition pour récupérer l'indentation réelle
-        def_line = lines[insert_at - 1]
-        base_indent = len(def_line) - len(def_line.lstrip(" "))
-        indent = " " * (base_indent + 4)
-
-        name = file_path.name
-        if name.endswith(".py"):
-            name = name[:-3]
-        doc_line = f'{indent}"""TODO: add docstring. ({name}.{item["function"]})"""'
-        lines.insert(insert_at, doc_line)
-
-        file_path.write_text("\n".join(lines), encoding="utf-8")
-        print(f"✨ Added docstring template in {file_path} (function {item['function']})")
+            for index, content in sorted(insertions, reverse=True):
+                lines.insert(index, content)
+            if insertions:
+                updated = "".join(lines)
+                compile(updated, str(path), "exec")
+                replace_file(path, original, updated.encode("utf-8"))
+                print(f"✨ Added {len(insertions)} docstring template(s) to {path.name}.")
+        except (SyntaxError, UnicodeError, OSError, ValueError) as error:
+            print(f"⚠️ Could not refactor {path.name}: {error}")
+            failed = True
+    return int(failed)
 
 
-def main():
-    """
-    CLI entry to apply safe refactor actions defined in refactor_plan.json.
-    """
-    plan_path = Path("refactor_plan.json")
-    if not plan_path.exists():
-        print("❌ refactor_plan.json not found. Run `refactor-plan` first.")
-        return 1
+def main() -> int:
     try:
-        plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
-        raise FileNotFoundError(
-            f"{plan_path} JSON decoding failed: {e}."
-        )
+        plan = json.loads(Path("refactor_plan.json").read_text(encoding="utf-8"))
+        if not isinstance(plan, dict) or not isinstance(plan.get("python", []), list):
+            raise ValueError("Invalid refactor plan")
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"❌ Could not load refactor_plan.json: {error}")
+        return 1
+    return apply_docstring_suggestions(plan)
 
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    apply_docstring_suggestions(plan)
-    print("✅ Basic refactor actions applied (docstring templates).")
-    return 0
 
 if __name__ == "__main__":
     raise SystemExit(main())

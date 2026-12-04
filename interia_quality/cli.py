@@ -15,9 +15,8 @@ Usage examples:
 from __future__ import annotations
 
 import sys
-import subprocess
 from pathlib import Path
-from typing import Union
+from tempfile import TemporaryDirectory
 
 import importlib.resources as resources
 
@@ -92,218 +91,57 @@ def _run_bib_galaxy() -> int:
     from .galaxy import bibtex_galaxy
     return bibtex_galaxy.main()
 
-import http.server
-import socketserver
-import threading
-import webbrowser
-import time
-import re
-from contextlib import suppress
-from urllib.parse import parse_qs
-# https://stackoverflow.com/a/71025791 (https://stackoverflow.com/questions/71024723/is-there-a-python-function-equivalent-to-the-ob-start-and-ob-get-clean-in-ph)
-from io import StringIO
-
-
-class _PortalRequestHandler(http.server.SimpleHTTPRequestHandler):
-    """HTTP handler for the InterIA portal.
-
-    Returns 404 for /favicon.ico to avoid noisy log entries.
-    """
-    # https://www.homedutech.com/faq/python/how-to-set-a-header-with-python39s-simplehttpserver.html
-    def end_headers(self):
-        """Add CORS in response header."""
-        self.send_header("Access-Control-Allow-Origin", "*")
-        super().end_headers()
-
-
-    def flush_headers(self):
-        """Add missing charset UTF-8 in 'Content-type' response header."""
-        j = -1;
-        for i in self._headers_buffer:
-            j += 1
-            if i.startswith(b'Content-type:') and not i.endswith(b'UTF-8\r\n'): # Add encode
-                i = i.replace(b'\r\n', b'; charset=UTF-8\r\n')
-                self._headers_buffer[j] = i
-                break
-        super().flush_headers()
-
-
-    def do_GET(self):  # type: ignore[override]
-        """Handle GET requests, run some commands, ignoring /favicon.ico."""
-        output = ''
-        # Has query (idea: why not a function)
-        if self.path != re.sub('[?&]', '', self.path):
-            tpath, _, query = self.path.partition('?')
-            if query != None:
-                gets = parse_qs(query)
-                if 'run' in gets:
-                    r = gets.get('run')[0] # unhashable type: 'list'
-                    # In python howto get `print` result in cli like `ob_start` in php
-                    # Create a string buffer
-                    buffer = StringIO()
-                    # Redirect stdout to the buffer
-                    sys.stdout = buffer
-                    globals()['run_command'](r, [])
-                    # Reset stdout to default
-                    sys.stdout = sys.__stdout__
-                    # Get the output from the buffer
-                    output = buffer.getvalue()
-                    # Close the buffer
-                    buffer.close()
-
-                    # if tpath.endswith('ai_preview.html'):
-                        # todo:
-                        # howto call action, howto edit json (idea ai_responses.json like: edits[x].ok = 1/0 (str???) All at begining
-                        # when apply by web(idea cardx click apply this snippet) / cli / make
-
-        if output: # output buffer
-            self.send_response(http.HTTPStatus.OK)
-            self.send_header("Content-type", "text/html")
-            self.send_header("Content-Length", str(len(output)))
-            super().end_headers() # basic
-            self.wfile.write(output.strip().encode('utf-8')) # need binary
-            print(f"👇 Try ⚙f web portal to run in CLI: {r}")
-            print(output) # Show buffer in CLI
-
-        # Idea for get is served by cli
-        elif self.path == "/webcli.html":
-            self.send_response(http.HTTPStatus.OK)
-            self.end_headers()
-        elif self.path == "/favicon.ico":
-            self.send_response(404)
-            self.end_headers()
-        else:
-            try:
-                super().do_GET()
-            except BrokenPipeError as e:
-                # print(f'⚠️  {e}')
-                pass
-
-
-def _start_portal_server(port: int) -> socketserver.TCPServer:
-    """Create the HTTP server that serves the current directory."""
-    return socketserver.TCPServer(("127.0.0.1", port), _PortalRequestHandler)
-
-
-def _open_portal_url(url: str) -> None:
-    """Open the portal URL in the default browser with a fallback message."""
-    try:
-        webbrowser.open(url)
-    except Exception:
-        print(f"ℹ️  Please open {url} in your browser.")
-
-
-def _run_server_loop(httpd: socketserver.TCPServer) -> None:
-    """Run the HTTP server in a background daemon thread."""
-
-    def serve() -> None:
-        """Run the HTTP server until it is stopped.
-
-        Any exception raised by the underlying server loop is suppressed so that
-        the CLI does not crash on transient server errors.
-        """
-        with suppress(Exception):
-            httpd.serve_forever()
-
-    thread = threading.Thread(target=serve, daemon=True)
-    thread.start()
-
-
-def _wait_for_server_shutdown(httpd: socketserver.TCPServer) -> None:
-    """Block until Ctrl+C is pressed, then shut down the server."""
-    print("👉 Press Ctrl+C in this terminal to stop the server.")
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("🛑 Stopping server...")
-        httpd.shutdown()
-        httpd.server_close()
-
-
 def _run_portal() -> int:
-    """
-    Start a local HTTP server and open the InterIA board portal.
+    from .portal import run_portal
 
-    - Serves the current directory on http://127.0.0.1:8000
-    - Opens interia_quality/board/interia_portal.html in the default browser
-    - Runs until Ctrl+C
-    """
-    port = 8000
-    root = Path.cwd()
-    portal_path = root / "interia_quality" / "board" / "interia_portal.html"
-    url = f"http://127.0.0.1:{port}/interia_quality/board/interia_portal.html"
+    return run_portal(run_command, Path.cwd())
 
-    if not portal_path.exists():
-        print("❌ interia_quality/board/interia_portal.html not found.")
-        print("   Run `interia-quality init-board` in this repository first.")
+
+def _copy_board_tree(force: bool = False) -> int:
+    """Install the packaged board, replacing the existing copy with --force."""
+    target = Path.cwd() / "interia_quality" / "board"
+    source = resources.files("interia_quality") / "board"
+    if not source.is_dir():
+        print("❌ Board assets are missing from the installed package.")
         return 1
-
-    try:
-        httpd = _start_portal_server(port)
-    except OSError:
-        print(f"ℹ️  Port {port} already in use. Assuming a server is running.")
-        print(f"   Try opening: {url}")
-        _open_portal_url(url)
+    if isinstance(source, Path) and source.resolve() == target.resolve():
+        print("ℹ️ The board is already available in this checkout.")
         return 0
-
-    _run_server_loop(httpd)
-
-    print(f"🌐 Local server started on http://127.0.0.1:{port}")
-    print(f"📡 Opening portal: {url}")
-    _open_portal_url(url)
-
-    _wait_for_server_shutdown(httpd)
-    return 0
-
-
-def _copy_board_tree() -> int:
-    """
-    Copy the installed `interia_quality/board` into the current repository.
-
-    Target layout:
-        ./interia_quality/board/...
-
-    This is useful when the package was installed via pip and we want the
-    HTML/CSS/JS locally in a repo.
-
-    If force=True and the target directory already exists, it will be removed first.
-    """
-    target_root = Path.cwd() / "interia_quality" / "board"
-
-    if target_root.exists():
-        if not force:
-            print(f"⚠️  Target directory already exists: {target_root}")
-            print("    Aborting for safety. Use `init-board --force` to overwrite.")
-            return 1
-        else:
-            print(f"🧹 Removing existing board directory: {target_root}")
-            import shutil
-            shutil.rmtree(target_root)
-
-    # Get the 'board' directory from the installed package
-    try:
-        board_root = resources.files("interia_quality") / "board"
-    except Exception as e:
-        print(f"❌ Unable to locate 'interia_quality/board' in the installed package: {e}")
+    if target.is_symlink() or target.parent.is_symlink():
+        print("❌ Board installation requires a regular destination directory.")
+        return 1
+    if target.exists() and not (force and target.is_dir()):
+        print(f"⚠️ Existing destination: {target}. Use init-board --force to replace a board directory.")
         return 1
 
-    if not board_root.is_dir():
-        print("❌ 'interia_quality/board' is not a directory in the installed package.")
-        return 1
-
-    def copy_traversable(src, dst: Path) -> None:
-        """Recursively copy a Traversable tree into a local filesystem directory."""
-        dst.mkdir(parents=True, exist_ok=True)
-        for entry in src.iterdir():
-            if entry.is_dir():
-                copy_traversable(entry, dst / entry.name)
+    def copy_assets(src, dst: Path) -> None:
+        dst.mkdir()
+        for item in src.iterdir():
+            if item.is_dir():
+                copy_assets(item, dst / item.name)
             else:
-                (dst / entry.name).write_bytes(entry.read_bytes())
+                (dst / item.name).write_bytes(item.read_bytes())
 
-    print(f"📁 Copying board assets into {target_root}")
-    copy_traversable(board_root, target_root)
-    print("✅ Board copied. You can now open files under interia_quality/board/ in this repo.")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            stage, previous = Path(tmp) / "new", Path(tmp) / "previous"
+            copy_assets(source, stage)
+            if target.exists():
+                if not force:
+                    print(f"⚠️ Destination appeared during installation: {target}")
+                    return 1
+                target.rename(previous)
+            try:
+                stage.rename(target)
+            except OSError:
+                if previous.exists():
+                    previous.rename(target)
+                raise
+    except OSError as error:
+        print(f"❌ Board installation failed: {error}")
+        return 1
+    print(f"✅ Board copied to {target}")
     return 0
 
 

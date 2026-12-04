@@ -77,7 +77,7 @@ async function main() {
     const header = document.createElement("div");
     header.className = "card-header";
     header.innerHTML = `
-      <h2>${fname}</h2>
+      <h2>${escapeHtml(fname)}</h2>
       <div class="score">score = ${score.toFixed(3)}</div>
     `;
     card.appendChild(header);
@@ -96,12 +96,12 @@ async function main() {
     const statsDiv = document.createElement("div");
     statsDiv.className = "stats";
     statsDiv.innerHTML = `
-      <div class="badge"><span>sections</span> ${stats.sections}</div>
-      <div class="badge"><span>subsections</span> ${stats.subsections}</div>
-      <div class="badge"><span>subsubsections</span> ${stats.subsubsections}</div>
-      <div class="badge"><span>labels</span> ${stats.labels}</div>
-      <div class="badge"><span>macros</span> ${stats.macros_defined} def / ${stats.macros_used_total} use</div>
-      <div class="badge"><span>citations</span> ${stats.citations_total} total / ${stats.citations_unique} unique</div>
+      <div class="badge"><span>sections</span> ${escapeHtml(stats.sections)}</div>
+      <div class="badge"><span>subsections</span> ${escapeHtml(stats.subsections)}</div>
+      <div class="badge"><span>subsubsections</span> ${escapeHtml(stats.subsubsections)}</div>
+      <div class="badge"><span>labels</span> ${escapeHtml(stats.labels)}</div>
+      <div class="badge"><span>macros</span> ${escapeHtml(stats.macros_defined)} def / ${escapeHtml(stats.macros_used_total)} use</div>
+      <div class="badge"><span>citations</span> ${escapeHtml(stats.citations_total)} total / ${escapeHtml(stats.citations_unique)} unique</div>
       <div class="badge"><span>labels/struct</span> ${density.toFixed(3)}</div>
       <div class="badge"><span>macro ratio</span> ${macroRatio.toFixed(3)}</div>
       <div class="badge"><span>cite density</span> ${citeDensity.toFixed(3)}</div>
@@ -116,7 +116,7 @@ async function main() {
       const displayKeys = keys.slice(0, 10);
       keysDiv.innerHTML = `
         Citation keys (first ${displayKeys.length}${keys.length > 10 ? " of " + keys.length : ""}):
-        ${displayKeys.map(k => `<code>${k}</code>`).join(" ")}
+        ${displayKeys.map(k => `<code>${escapeHtml(k)}</code>`).join(" ")}
       `;
       card.appendChild(keysDiv);
     }

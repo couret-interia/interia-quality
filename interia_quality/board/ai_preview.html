@@ -47,7 +47,7 @@ async function main() {
     return 2;
   }
 
-  const edits = data.edits || [];
+  const edits = Array.isArray(data?.edits) ? data.edits.filter(edit => edit && typeof edit === "object") : [];
   if (!edits.length) {
     container.innerHTML = '<div id="summary">No edits found in <code>ai_response.json</code>.</div>';
     return 3;
@@ -56,7 +56,7 @@ async function main() {
   const templateSnippet = (st, idx, start, snippet) => ''
     + `<input class="toggler" type="checkbox" id="tog_${st}${idx}" checked="">`
     + `<label for="tog_${st}${idx}"><h3>${st} snippet</h3></label>`
-    + `<pre class="iiasrc" id="${st}_snippet${idx}" data-id="${idx}" data-ln-start-from="${start}">${escapeHtml(snippet)}</pre>`
+    + `<pre class="iiasrc" id="${st}_snippet${idx}" data-id="${idx}" data-ln-start-from="${escapeHtml(start)}">${escapeHtml(snippet)}</pre>`
     + '';
 
 /* input class="toggler custom" and label class="custom" to add `<span>Hide</span><span>Show</span>` (in label) like this */
@@ -64,7 +64,7 @@ async function main() {
   const templateSnippet = (st, idx, start, snippet) => `
     <input class="toggler custom" type="checkbox" id="tog_${st}${idx}" checked="">
     <label class="custom" for="tog_${st}${idx}"><h3>${st} snippet</h3> <span title="Hide ${st} Snippet">🔼</span><span title="Show ${st} Snippet">🔽</span></label>
-    <pre class="iiasrc" id="${st}_snippet${idx}" data-id="${idx}" data-ln-start-from="${start}">${escapeHtml(snippet)}</pre>
+    <pre class="iiasrc" id="${st}_snippet${idx}" data-id="${idx}" data-ln-start-from="${escapeHtml(start)}">${escapeHtml(snippet)}</pre>
 `;
 */
 
@@ -79,20 +79,20 @@ async function main() {
     const kind = edit.kind || "edit";
     const loc = edit.location || {};
     // Find line numbers in location string (sometime)
-    const lines = typeof loc == 'string' ? loc.match(/(\d+)/g) : ["?", "?"];
-    const start = loc.start_line || lines[0]; // int or "?"
-    const end = loc.end_line || lines[1]; // int or "?"
+    const lines = typeof loc == 'string' ? (loc.match(/(\d+)/g) || []) : [];
+    const start = loc.start_line || lines[0] || "?"; // int or "?"
+    const end = loc.end_line || lines[1] || "?"; // int or "?"
     const oldSnippet = edit.old_snippet || "old_snippet is " + (typeof(edit.old_snippet) == 'string' ? "empty" : typeof(edit.old_snippet));
     const newSnippet = edit.new_snippet || "new_snippet is " + (typeof(edit.new_snippet) == 'string' ? "empty" : typeof(edit.new_snippet));
     const rationale = edit.rationale || "";
 
     let html = "";
 
-    html += `<div class="header-line"><h2>${file}</h2><span class="badge">${kind}</span></div>`;
-    html += `<div class="meta" data-file="${file}" data-start_line="${start}">Lines ${start}–${end}</div>`;
+    html += `<div class="header-line"><h2>${escapeHtml(file)}</h2><span class="badge">${escapeHtml(kind)}</span></div>`;
+    html += `<div class="meta" data-file="${escapeHtml(file)}" data-start_line="${escapeHtml(start)}">Lines ${escapeHtml(start)}–${escapeHtml(end)}</div>`;
 
     if (rationale) {
-      html += `<div class="rationale"><strong>Rationale:</strong> ${rationale}</div>`;
+      html += `<div class="rationale"><strong>Rationale:</strong> ${escapeHtml(rationale)}</div>`;
     }
 
     if (oldSnippet) {

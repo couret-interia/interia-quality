@@ -164,8 +164,8 @@ async function main() {
 
       if (hovered) {
         infoBox.innerHTML = `
-          <b>${hovered.name}</b><br>
-          Star Score: ${hovered.score}<br>
+          <b>${escapeHtml(hovered.name)}</b><br>
+          Star Score: ${escapeHtml(hovered.score)}<br>
           Links: ${hovered.links.length}<br>
         `;
       } else {

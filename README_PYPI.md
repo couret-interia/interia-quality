@@ -195,6 +195,11 @@ pour ouvrir automatiquement la page du portail.
 et ouvrez :
 
 - `http://127.0.0.1:8000/interia_quality/board/interia_portal.html`
+
+Le portail local sert le tableau et les rapports générés utilisés par ses pages.
+Les commandes du tableau demandent une confirmation dans le navigateur.
+Le code de sortie de `interia-quality check` reflète les échecs du rapport JSON.
+
 - `http://127.0.0.1:8000/interia_quality/board/quality_report.html`
 - `http://127.0.0.1:8000/interia_quality/board/cosmos_explorer.html`
 - `http://127.0.0.1:8000/interia_quality/board/cosmos_timeline.html`

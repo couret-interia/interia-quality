@@ -2,7 +2,10 @@
 const BASE_URL = base_path();
 
 // Init with `page_name.html…` (to prepare to inject cosmos_map.json message helper)
-document.querySelector('h1').insertAdjacentHTML('beforeend', '<i id="repo">' + basename('' + window.location.href) + '…</i>');
+const repoLabel = document.createElement('i');
+repoLabel.id = 'repo';
+repoLabel.textContent = basename(location.pathname) + '…';
+document.querySelector('h1').append(repoLabel);
 // Add link style (default)
 addCssLinkInHead(base_href + 'themes/board.css', '', false, function() {
   // Show body (remove plank loader)
@@ -82,7 +85,9 @@ function escapeHtml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function scrollToMe(id) {
@@ -134,58 +139,61 @@ const bootstrap = function (evt) {
 };
 window.document.addEventListener("readystatechange", bootstrap);
 
-// Launch CLI commands on board pages (Only served by interia-quality portal)
-async function runCli(btn, com) {
-  if (! confirm('Launch `interia-quality ' + com + '`?')) {
-    return false;
-  }
-  const u = `${location.pathname}?run=${com}`;
-  let btnstr = com,
-    str = '💻 Runs in CLI: ' + com,
-    time = 5000;
-  btn.classList.toggle('run');
+// Expose the local portal's allowlisted commands on board pages.
+let portalToken;
+
+async function runCli(btn, command) {
+  if (!confirm('Launch interia-quality ' + command + '?')) return;
+  btn.classList.add('run');
+  let message;
   try {
-    const res = await fetch(u, {cache: "no-store"});
-    const run = await res.text();
-    console.log(str + '\n' + run + '\n👉 Note: Reload page to see Changes.');
-    str += '<br>' + run.split('\n').join('<br>');
-    str += '<br><br><i>See in your terminal or console (F12)</i> 👀';
-  } catch (e) {
-    console.trace('runCli Error:', e);
+    const response = await fetch('/api/command', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-InterIA-Token': portalToken},
+      body: JSON.stringify({command}),
+    });
+    const data = await response.json();
+    message = response.ok && data.exit_code === 0 ? 'Command succeeded.' : 'Command failed.';
+    if (data.output) message += '\n' + data.output.trim();
+    console.log('interia-quality ' + command, message);
+  } catch {
+    message = 'Command could not be completed. Reload the page and check the portal terminal.';
+  } finally {
+    btn.classList.remove('run');
   }
-  btn.classList.toggle('run');
-  showNotification(btn, btnstr, str, time)
+  showNotification(btn, command, message, 5000);
 }
 
 window.webcli = false;
 async function onCli() {
-  const reswebcli = await fetch('/webcli.html', {cache: "no-store"});
-  if(reswebcli.ok && reswebcli.status == 200) {
-    console.log('🟢 Run Commands in all web page is ON');
-    window.webcli = true;
-    const _CLI_COMMANDS = [
-      'check',
-      'refactor-plan',
-      'refactor-apply',
-      'ai-request',
-      'ai-prompt',
-      'ai-summary',
-      'ai-apply',
-      'cosmos-map',
-      'cosmos-timelapse',
-      'latex-galaxy',
-      'latex-explorer',
-      'bib-galaxy'
-    ];
-    let cli_links = '';
-    _CLI_COMMANDS.forEach(s => {
-      cli_links += `<button onclick="runCli(this, '${s}');" class="btn-tiny btn-cli" title="Click to Run ${s} like in CLI">${s}</button>`;
-    })
-    document.body.insertAdjacentHTML('afterbegin', `<details class="top-bar cli-commands">
-  <summary title="Toggle One Click Commands Launcher">🖰</summary>
-  <div class="card">${cli_links}</div>
-</details>`);
+  let session;
+  try {
+    const response = await fetch('/api/session', {cache: 'no-store'});
+    if (!response.ok) return;
+    session = await response.json();
+  } catch {
+    return;
   }
+  if (typeof session.token !== 'string' || !Array.isArray(session.commands)) return;
+  portalToken = session.token;
+  window.webcli = true;
+
+  const launcher = document.createElement('details');
+  launcher.className = 'top-bar cli-commands';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Local commands';
+  const card = document.createElement('div');
+  card.className = 'card';
+  for (const command of session.commands) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-tiny btn-cli';
+    button.textContent = command;
+    button.addEventListener('click', () => runCli(button, command));
+    card.append(button);
+  }
+  launcher.append(summary, card);
+  document.body.prepend(launcher);
 }
 onCli();
 
@@ -202,7 +210,7 @@ function showNotification(btn, btnstr, str, time) {
     if (! btn.getAttribute('data-txt')) btn.setAttribute('data-txt', btn.textContent);
     const t = time || 2000;
     btn.textContent = btnstr || '✅ Copied!'
-    notification.innerHTML = str || '✅ Copied code!';
+    notification.textContent = str || '✅ Copied code!';
     notification.style.display = 'block';
     IDTONOTIF = setTimeout(() => {
         notification.style.display = 'none';
