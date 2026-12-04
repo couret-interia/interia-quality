@@ -1,5 +1,6 @@
 """Insert docstring templates using original AST coordinates, then compile."""
 import ast
+import io
 import json
 from pathlib import Path
 from .safe_files import project_file, replace_file, validate_content
@@ -14,7 +15,8 @@ def apply_docstring_suggestions(plan: dict):
     for path, items in grouped.items():
         original = path.read_bytes().decode('utf-8')
         tree = ast.parse(original)
-        lines = original.splitlines(keepends=True)
+        # Match Python's physical source lines, preserving their exact terminators.
+        lines = io.StringIO(original, newline='').readlines()
         requested = {(item['lines'][0], item['function']) for item in items}
         insertions = []
         for node in ast.walk(tree):
@@ -34,7 +36,9 @@ def apply_docstring_suggestions(plan: dict):
             offset = sum(map(len, lines[:lineno - 1])) + len(prefix)
             doc = '"""TODO: add docstring."""'
             # Inline suites stay inline; multiline bodies retain their indentation.
-            addition = doc + ('; ' if prefix.strip() else '\n' + prefix)
+            preceding = lines[lineno - 2] if lineno > 1 else ''
+            newline = line[len(line.rstrip('\r\n')):] or preceding[len(preceding.rstrip('\r\n')):] or '\n'
+            addition = doc + ('; ' if prefix.strip() else newline + prefix)
             insertions.append((offset, addition))
         text = original
         for offset, addition in sorted(set(insertions), reverse=True):

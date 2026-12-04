@@ -56,6 +56,21 @@ class RegressionTests(unittest.TestCase):
     def edit(self, file='code.py', new='value = 2'):
         return {'file':file, 'location':{'start_line':1,'end_line':1}, 'old_snippet':'value = 1', 'new_snippet':new}
 
+    def test_docstring_preserves_physical_lines_and_missing_final_newline(self):
+        for ending in (b'\r\n', b'\n', b'\r'):
+            with self.subTest(ending=ending):
+                path = Path('physical.py')
+                original = ending.join([b'# page\x0cbreak', b'def f():', b'    return 7'])
+                path.write_bytes(original)
+                plan = {'python': [{'type': 'missing_docstring', 'file': path.name,
+                                    'lines': [2, 3], 'function': 'f'}]}
+                apply.apply_docstring_suggestions(plan)
+                self.assertEqual(path.read_bytes(), original.replace(
+                    b'    return', b'    """TODO: add docstring."""' + ending + b'    return'))
+                backup = Path(path.name + '.interia-refactor-backup')
+                self.assertEqual(backup.read_bytes(), original)
+                backup.unlink()
+
     def test_ai_validation_before_any_write_and_backup_preserved(self):
         path = Path('code.py'); path.write_text('value = 1\n')
         for name in ['../escape.py', str(path.resolve()), '.git/config']:
