@@ -9,6 +9,10 @@ on:
         description: Upload the tested 4.0.1 distributions to PyPI
         type: boolean
         default: false
+      attach_to_release:
+        description: Attach the tested 4.0.1 distributions to the existing GitHub release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,3 +86,43 @@ jobs:
           name: interia-quality-4.0.1-distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  attach-to-github-release:
+    needs: validate-distribution
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.attach_to_release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: interia-quality-github-release
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: interia-quality-4.0.1-distributions
+          path: dist/
+      - name: Attach distributions and checksums to v4.0.1
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v4.0.1
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)
+          test "$tag_sha" = "$RELEASE_SHA"
+          release="repos/$GITHUB_REPOSITORY/releases/tags/$tag"
+          test "$(gh api "$release" --jq .draft)" = false
+          files=(interia_quality-4.0.1-py3-none-any.whl interia_quality-4.0.1.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          files+=(SHA256SUMS.txt)
+
+          existing_assets=$(gh api "$release" --jq .assets)
+          asset_digest_query='.[] | select(.name == $name) | .digest // "unavailable"'
+          for file in "${files[@]}"; do
+            checksum=$(sha256sum "$file")
+            expected="sha256:${checksum%% *}"
+            existing=$(jq -r --arg name "$file" "$asset_digest_query" <<< "$existing_assets")
+            if [[ -z "$existing" ]]; then
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            elif [[ "$existing" != "$expected" ]]; then
+              echo "The release already contains a different file named $file." >&2
+              exit 1
+            fi
+          done
