@@ -70,7 +70,7 @@ const HLJS_DEF = 'cybertopia-dimmer', // ir-black paraiso-dark
     'markdown',
     'latex'
   ],
-  HLJS_U = 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/';
+  HLJS_U = 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/';
 
 // Inject hljs default theme
 let h = HLJS_U + 'styles/' + HLJS_DEF + '.min.css';
@@ -722,7 +722,7 @@ for(let i = 0; i < tfs.length; ++i) {
 
 /* --- jsdiff --- */
 
-addJsInDom('https://cdn.jsdelivr.net/npm/diff@8.0.3/dist/diff.min.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
+addJsInDom('https://cdn.jsdelivr.net/npm/diff@9.0.0/dist/diff.min.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
 console.log("🧩 jsdiff on load");
 
 window.addEventListener('load', function () {
@@ -896,9 +896,9 @@ for (var i = 0; i < radio.length; i++) {
 // diffInit end
 
 
-// <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict/ace.js">< /script>
+// <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.45.2/src-min-noconflict/ace.js">< /script>
 // document.write('<script src="' + h.replace('/', '\/') + '"><\/script>');
-addJsInDom('https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict/ace.js', true, true);
+addJsInDom('https://cdn.jsdelivr.net/npm/ace-builds@1.45.2/src-min-noconflict/ace.js', true, true);
 
 /* --- Ace --- */
 
@@ -1448,6 +1448,16 @@ async function getSnippetFrom(btn, json, file, start) {
 
 /* --- JSON Editor --- */
 
+addJsInDom('https://cdn.jsdelivr.net/gh/bgrins/filereader.js@107f68c3b99d7ec0f3cba9c0baabfb03067650b5/filereader.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
+console.log("🧩 filereaderjs on load");
+addJsInDom('https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2014-11-29/FileSaver.min.js', 'afterbegin', true, true); // (h, 'beforeend', true, true);
+console.log("🧩 FileSaverjs on load");
+
+
+// import { createJSONEditor } from 'vanilla-jsoneditor/standalone.js'
+
+// Or use it through a CDN (not recommended for use in production):
+// import { createJSONEditor } from 'https://unpkg.com/vanilla-jsoneditor/standalone.js'
 import { createJSONEditor } from 'https://cdn.jsdelivr.net/npm/vanilla-jsoneditor@3.13.1/standalone.js'
 
 console.log("🧩 JSONeditor standalone js init!");
@@ -1460,7 +1470,7 @@ let contentjedit = {
 const jedit = createJSONEditor({
   target: document.getElementById('jsoneditor'),
   props: {
-    content: contentjedit,
+    contentjedit,
     onChange: (updatedContent, previousContent, { contentErrors, patchResult }) => {
       // contentjedit is an object { json: unknown } | { text: string }
       // console.log('JSONEditor onChange', { updatedContent, previousContent, contentErrors, patchResult })
@@ -1483,33 +1493,36 @@ function handleChange(updatedContent) {
 }
 
 window.addEventListener('load', function () {
-  const input = document.getElementById('loadDocumentjedit');
-  input.addEventListener('change', async () => {
-    const file = input.files[0];
-    if (!file) return;
-    try {
-      jedit.set({json: JSON.parse(await file.text())});
-    } catch (error) {
-      console.warn('Invalid JSON document:', error);
-      input.value = '';
-      alert('The selected file is not valid JSON.');
+  // Load a JSON document
+  FileReaderJS.setupInput(document.getElementById('loadDocumentjedit'), {
+    readAsDefault: 'Text',
+    on: {
+      load: function (event, file) {
+        // jedit.setText(event.target.result) // jsoneditor classic
+        jedit.set({text: undefined, json: JSON.parse(event.target.result)});
+      }
     }
-  });
+  })
+  console.log("🧩 FileReaderJS loaded!");
 
   // Save a JSON document
   document.getElementById('saveDocumentjedit').onclick = function () {
     // Save Dialog
-    let fname = window.prompt("Save as...");
-    if (!fname) return;
-    if (!fname.toLowerCase().endsWith('.json')) fname += '.json';
-    const content = jedit.get();
-    const blob = new Blob([content.text ?? JSON.stringify(content.json)], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = fname;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    let fname = window.prompt("Save as...")
+
+    // Check json extension in file name
+    if (fname.indexOf(".") === -1) {
+      fname = fname + ".json"
+    } else {
+      if (fname.split('.').pop().toLowerCase() === "json") {
+        // Nothing to do
+      } else {
+        fname = fname.split('.')[0] + ".json"
+      }
+    }
+    const content = jedit.get(); // get text, json
+    const blob = new Blob([JSON.stringify(content.json)], {type: 'application/json;charset=utf-8'})
+    saveAs(blob, fname)
   }
 })
 console.log("🔑 JSONeditor loaded!");

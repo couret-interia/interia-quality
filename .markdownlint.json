@@ -1,6 +1,6 @@
 {
-    "default": true,
-    "no-inline-html": false,
-    "MD041": false,
-    "MD013": false
+  "default": true,
+  "no-inline-html": false,
+  "MD041": false,
+  "line-length": false
 }

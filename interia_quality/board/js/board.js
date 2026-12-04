@@ -2,10 +2,7 @@
 const BASE_URL = base_path();
 
 // Init with `page_name.html…` (to prepare to inject cosmos_map.json message helper)
-const repoLabel = document.createElement('i');
-repoLabel.id = 'repo';
-repoLabel.textContent = basename(location.pathname) + '…';
-document.querySelector('h1').append(repoLabel);
+document.querySelector('h1').insertAdjacentHTML('beforeend', '<i id="repo">' + escapeHtml(basename('' + window.location.href)) + '…</i>');
 // Add link style (default)
 addCssLinkInHead(base_href + 'themes/board.css', '', false, function() {
   // Show body (remove plank loader)
@@ -85,9 +82,7 @@ function escapeHtml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replace(/>/g, "&gt;");
 }
 
 function scrollToMe(id) {
@@ -139,64 +134,8 @@ const bootstrap = function (evt) {
 };
 window.document.addEventListener("readystatechange", bootstrap);
 
-// Expose the local portal's allowlisted commands on board pages.
-let portalToken;
-
-async function runCli(btn, command) {
-  if (!confirm('Launch interia-quality ' + command + '?')) return;
-  btn.classList.add('run');
-  let message;
-  try {
-    const response = await fetch('/api/command', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-InterIA-Token': portalToken},
-      body: JSON.stringify({command}),
-    });
-    const data = await response.json();
-    message = response.ok && data.exit_code === 0 ? 'Command succeeded.' : 'Command failed.';
-    if (data.output) message += '\n' + data.output.trim();
-    console.log('interia-quality ' + command, message);
-  } catch {
-    message = 'Command could not be completed. Reload the page and check the portal terminal.';
-  } finally {
-    btn.classList.remove('run');
-  }
-  showNotification(btn, command, message, 5000);
-}
-
+// The portal is read-only. Run commands explicitly in the terminal.
 window.webcli = false;
-async function onCli() {
-  let session;
-  try {
-    const response = await fetch('/api/session', {cache: 'no-store'});
-    if (!response.ok) return;
-    session = await response.json();
-  } catch {
-    return;
-  }
-  if (typeof session.token !== 'string' || !Array.isArray(session.commands)) return;
-  portalToken = session.token;
-  window.webcli = true;
-
-  const launcher = document.createElement('details');
-  launcher.className = 'top-bar cli-commands';
-  const summary = document.createElement('summary');
-  summary.textContent = 'Local commands';
-  const card = document.createElement('div');
-  card.className = 'card';
-  for (const command of session.commands) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'btn-tiny btn-cli';
-    button.textContent = command;
-    button.addEventListener('click', () => runCli(button, command));
-    card.append(button);
-  }
-  launcher.append(summary, card);
-  document.body.prepend(launcher);
-}
-onCli();
-
 
 /* --- notification (copy by default) --- */
 

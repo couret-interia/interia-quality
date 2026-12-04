@@ -533,7 +533,6 @@ canvas.wide,
 /* --- notification --- */
 
 .notification {
-    white-space: pre-wrap;
   position: fixed;
   top: 3rem;
   right: 0.6rem;

@@ -5,6 +5,8 @@ Detects:
 - forbidden tokens like TODO or WIP
 - headings that are very long
 """
+from __future__ import annotations
+
 
 from pathlib import Path
 

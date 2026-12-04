@@ -6,6 +6,8 @@ It only produces structured suggestions about code quality,
 including functions that are too long, too many arguments,
 and missing docstrings.
 """
+from __future__ import annotations
+
 
 import ast, json
 from pathlib import Path

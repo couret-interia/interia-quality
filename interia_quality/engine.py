@@ -52,7 +52,7 @@ def main():
         print("❌ InterIA Quality Pack v4: some checks failed. See quality_report.json.")
     else:
         print("✨ InterIA Quality Pack v4: all checks passed.")
-    return int(failed)
+    return 1 if failed else 0
 
 if __name__ == "__main__":
     sys.exit(main())

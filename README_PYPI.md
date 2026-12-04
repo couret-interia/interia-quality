@@ -52,7 +52,7 @@ git clone https://github.com/couret-interia/interia-quality.git
 cd interia-quality
 python -m pip install build
 python -m build
-pip install dist/interia_quality-4.0.0-py3-none-any.whl
+pip install dist/interia_quality-4.0.1-py3-none-any.whl
 ```
 
 ### Brancher le Quality Pack dans un dépôt existant
@@ -195,11 +195,6 @@ pour ouvrir automatiquement la page du portail.
 et ouvrez :
 
 - `http://127.0.0.1:8000/interia_quality/board/interia_portal.html`
-
-Le portail local sert le tableau et les rapports générés utilisés par ses pages.
-Les commandes du tableau demandent une confirmation dans le navigateur.
-Le code de sortie de `interia-quality check` reflète les échecs du rapport JSON.
-
 - `http://127.0.0.1:8000/interia_quality/board/quality_report.html`
 - `http://127.0.0.1:8000/interia_quality/board/cosmos_explorer.html`
 - `http://127.0.0.1:8000/interia_quality/board/cosmos_timeline.html`
@@ -294,7 +289,7 @@ git clone https://github.com/couret-interia/interia-quality.git
 cd interia-quality
 python -m pip install build
 python -m build
-pip install dist/interia_quality-4.0.0-py3-none-any.whl
+pip install dist/interia_quality-4.0.1-py3-none-any.whl
 ```
 
 ### Plug the quality pack into an existing repo
@@ -487,3 +482,8 @@ This project is licensed under the MIT License — see `LICENSE` for details.
 <p align="center">Made with 💖 by the InterIA Team</p>
 
 ---
+
+## Portal and edit safety
+
+The local portal is read-only on `127.0.0.1:8765`. Run commands in the terminal.
+See [the safety and backup behavior](docs/SAFETY.md) before applying edits.

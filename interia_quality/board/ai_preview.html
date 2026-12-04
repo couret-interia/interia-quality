@@ -47,63 +47,60 @@ async function main() {
     return 2;
   }
 
-  const edits = Array.isArray(data?.edits) ? data.edits.filter(edit => edit && typeof edit === "object") : [];
+  const edits = data.edits || [];
   if (!edits.length) {
     container.innerHTML = '<div id="summary">No edits found in <code>ai_response.json</code>.</div>';
     return 3;
   }
 
-  const templateSnippet = (st, idx, start, snippet) => ''
-    + `<input class="toggler" type="checkbox" id="tog_${st}${idx}" checked="">`
-    + `<label for="tog_${st}${idx}"><h3>${st} snippet</h3></label>`
-    + `<pre class="iiasrc" id="${st}_snippet${idx}" data-id="${idx}" data-ln-start-from="${escapeHtml(start)}">${escapeHtml(snippet)}</pre>`
-    + '';
-
-/* input class="toggler custom" and label class="custom" to add `<span>Hide</span><span>Show</span>` (in label) like this */
-/*
-  const templateSnippet = (st, idx, start, snippet) => `
-    <input class="toggler custom" type="checkbox" id="tog_${st}${idx}" checked="">
-    <label class="custom" for="tog_${st}${idx}"><h3>${st} snippet</h3> <span title="Hide ${st} Snippet">🔼</span><span title="Show ${st} Snippet">🔽</span></label>
-    <pre class="iiasrc" id="${st}_snippet${idx}" data-id="${idx}" data-ln-start-from="${escapeHtml(start)}">${escapeHtml(snippet)}</pre>
-`;
-*/
-
-  container.innerHTML = "";
-
+  container.replaceChildren();
   edits.forEach((edit, idx) => {
     const card = document.createElement("div");
-    card.className = "card",
+    card.className = "card";
     card.id = "card" + idx;
-
-    const file = edit.file || "UNKNOWN";
-    const kind = edit.kind || "edit";
     const loc = edit.location || {};
-    // Find line numbers in location string (sometime)
-    const lines = typeof loc == 'string' ? (loc.match(/(\d+)/g) || []) : [];
-    const start = loc.start_line || lines[0] || "?"; // int or "?"
-    const end = loc.end_line || lines[1] || "?"; // int or "?"
-    const oldSnippet = edit.old_snippet || "old_snippet is " + (typeof(edit.old_snippet) == 'string' ? "empty" : typeof(edit.old_snippet));
-    const newSnippet = edit.new_snippet || "new_snippet is " + (typeof(edit.new_snippet) == 'string' ? "empty" : typeof(edit.new_snippet));
-    const rationale = edit.rationale || "";
-
-    let html = "";
-
-    html += `<div class="header-line"><h2>${escapeHtml(file)}</h2><span class="badge">${escapeHtml(kind)}</span></div>`;
-    html += `<div class="meta" data-file="${escapeHtml(file)}" data-start_line="${escapeHtml(start)}">Lines ${escapeHtml(start)}–${escapeHtml(end)}</div>`;
-
-    if (rationale) {
-      html += `<div class="rationale"><strong>Rationale:</strong> ${escapeHtml(rationale)}</div>`;
+    const numbers = typeof loc === "string" ? (loc.match(/\d+/g) || []) : [];
+    const asLine = value => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? String(Number(value)) : "?";
+    const start = asLine(loc.start_line || numbers[0]);
+    const end = asLine(loc.end_line || numbers[1]);
+    const header = document.createElement("div");
+    header.className = "header-line";
+    const title = document.createElement("h2");
+    title.textContent = String(edit.file || "UNKNOWN");
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = String(edit.kind || "edit");
+    header.append(title, badge);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.dataset.file = String(edit.file || "UNKNOWN");
+    meta.dataset.start_line = start;
+    meta.textContent = `Lines ${start}–${end}`;
+    card.append(header, meta);
+    const rationale = document.createElement("div");
+    rationale.className = "rationale";
+    rationale.textContent = "Rationale: " + String(edit.rationale || "");
+    card.append(rationale);
+    for (const kind of ["old", "new"]) {
+      const toggle = document.createElement("input");
+      toggle.className = "toggler";
+      toggle.type = "checkbox";
+      toggle.id = `tog_${kind}${idx}`;
+      toggle.checked = true;
+      const label = document.createElement("label");
+      label.htmlFor = toggle.id;
+      const heading = document.createElement("h3");
+      heading.textContent = kind + " snippet";
+      label.append(heading);
+      const pre = document.createElement("pre");
+      pre.className = "iiasrc";
+      pre.id = `${kind}_snippet${idx}`;
+      pre.dataset.id = String(idx);
+      pre.dataset.lnStartFrom = start;
+      pre.textContent = String(edit[kind + "_snippet"] || "");
+      card.append(toggle, label, pre);
     }
-
-    if (oldSnippet) {
-      html += templateSnippet('old', idx, start, oldSnippet)
-    }
-    if (newSnippet) {
-      html += templateSnippet('new', idx, start, newSnippet)
-    }
-
-    card.innerHTML = html;
-    container.appendChild(card);
+    container.append(card);
   });
 
   return 0;

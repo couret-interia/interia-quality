@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import importlib.resources as resources
 
@@ -91,57 +90,194 @@ def _run_bib_galaxy() -> int:
     from .galaxy import bibtex_galaxy
     return bibtex_galaxy.main()
 
-def _run_portal() -> int:
-    from .portal import run_portal
+import http.server
+import socketserver
+import threading
+import webbrowser
+import time
+from contextlib import suppress
 
-    return run_portal(run_command, Path.cwd())
+
+class _PortalRequestHandler(http.server.SimpleHTTPRequestHandler):
+    """Read-only portal: packaged assets and explicitly named project reports."""
+
+    REPORTS = frozenset({
+        "quality_report.json", "refactor_plan.json", "ai_request.json",
+        "ai_response.json", "cosmos_map.json", "cosmos_map_summary.json",
+        "cosmos_timeline.json", "latex_galaxy.json", "bib_galaxy.json",
+        "latex_explorer.json", "latex_galaxy_summary.json",
+        "interia_multiverse_map.json", "interia_multiverse_matrix.json",
+        "interia_multiverse_gravity.json", "interia_multiverse_3d.json",
+        "interia_multiverse_bridges.json",
+    })
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def _allowed(self):
+        from urllib.parse import urlsplit, unquote
+        parsed = urlsplit(self.path)
+        host = self.headers.get("Host", "")
+        expected = "127.0.0.1:" + str(self.server.server_address[1])
+        if host != expected or self.headers.get("Origin") not in (None, "http://" + expected):
+            self.send_error(403)
+            return False
+        if parsed.query:
+            self.send_error(405, "Read-only portal; run commands in the terminal")
+            return False
+        name = unquote(parsed.path).lstrip("/")
+        if ".." in Path(name).parts or "\\" in name:
+            self.send_error(404)
+            return False
+        project = Path(self.directory).resolve()
+        prefix = "interia_quality/board/"
+        if name.startswith(prefix):
+            # Serve trusted installed assets, never arbitrary project HTML.
+            root = Path(__file__).parent / "board"
+            candidate = root / name[len(prefix):]
+        elif name in self.REPORTS:
+            root = project
+            candidate = project / name
+        else:
+            self.send_error(404)
+            return False
+        if candidate.is_symlink() or not candidate.resolve().is_relative_to(root.resolve()) or not candidate.is_file():
+            self.send_error(404)
+            return False
+        self._asset_path = str(candidate)
+        return True
+
+    def translate_path(self, path):
+        return self._asset_path
+
+    def do_GET(self):
+        if self._allowed():
+            super().do_GET()
+
+    def do_HEAD(self):
+        if self._allowed():
+            super().do_HEAD()
+
+    def do_POST(self):
+        self.send_error(405, "Read-only portal; run commands in the terminal")
+
+
+def _start_portal_server(port: int) -> socketserver.TCPServer:
+    """Bind a read-only portal to loopback, capturing the project directory."""
+    from functools import partial
+    handler = partial(_PortalRequestHandler, directory=str(Path.cwd()))
+    return socketserver.TCPServer(("127.0.0.1", port), handler)
+
+
+def _open_portal_url(url: str) -> None:
+    """Open the portal URL in the default browser with a fallback message."""
+    try:
+        webbrowser.open(url)
+    except Exception:
+        print(f"ℹ️  Please open {url} in your browser.")
+
+
+def _run_server_loop(httpd: socketserver.TCPServer) -> None:
+    """Run the HTTP server in a background daemon thread."""
+
+    def serve() -> None:
+        """Run the HTTP server until it is stopped.
+
+        Any exception raised by the underlying server loop is suppressed so that
+        the CLI does not crash on transient server errors.
+        """
+        with suppress(Exception):
+            httpd.serve_forever()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+
+
+def _wait_for_server_shutdown(httpd: socketserver.TCPServer) -> None:
+    """Block until Ctrl+C is pressed, then shut down the server."""
+    print("👉 Press Ctrl+C in this terminal to stop the server.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("🛑 Stopping server...")
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def _run_portal() -> int:
+    """
+    Start a local HTTP server and open the InterIA board portal.
+
+    - Serves board assets and named reports on http://127.0.0.1:8765
+    - Opens interia_quality/board/interia_portal.html in the default browser
+    - Runs until Ctrl+C
+    """
+    port = 8765
+    url = f"http://127.0.0.1:{port}/interia_quality/board/interia_portal.html"
+
+    try:
+        httpd = _start_portal_server(port)
+    except OSError as exc:
+        print(f"Unable to start portal: {exc}")
+        return 1
+
+    _run_server_loop(httpd)
+
+    print(f"🌐 Local server started on http://127.0.0.1:{port}")
+    print(f"📡 Opening portal: {url}")
+    _open_portal_url(url)
+
+    _wait_for_server_shutdown(httpd)
+    return 0
 
 
 def _copy_board_tree(force: bool = False) -> int:
-    """Install the packaged board, replacing the existing copy with --force."""
-    target = Path.cwd() / "interia_quality" / "board"
-    source = resources.files("interia_quality") / "board"
-    if not source.is_dir():
-        print("❌ Board assets are missing from the installed package.")
+    """
+    Copy the installed `interia_quality/board` into the current repository.
+
+    Target layout:
+        ./interia_quality/board/...
+
+    This is useful when the package was installed via pip and we want the
+    HTML/CSS/JS locally in a repo.
+
+    If force=True and the target directory already exists, it will be removed first.
+    """
+    target_root = Path.cwd() / "interia_quality" / "board"
+
+    board_root = resources.files("interia_quality") / "board"
+    if not board_root.is_dir():
+        print("Board assets are missing from the installed package.")
         return 1
-    if isinstance(source, Path) and source.resolve() == target.resolve():
-        print("ℹ️ The board is already available in this checkout.")
+    if any(p.is_symlink() for p in (target_root, target_root.parent)):
+        print("Refusing a symlink board destination.")
+        return 1
+    if isinstance(board_root, Path) and target_root.resolve() == board_root.resolve():
+        print("Board assets are already available in this source checkout.")
         return 0
-    if target.is_symlink() or target.parent.is_symlink():
-        print("❌ Board installation requires a regular destination directory.")
-        return 1
-    if target.exists() and not (force and target.is_dir()):
-        print(f"⚠️ Existing destination: {target}. Use init-board --force to replace a board directory.")
-        return 1
+    if target_root.exists():
+        if not force:
+            print("Board already exists. Use init-board --force to replace it.")
+            return 1
+        import shutil
+        shutil.rmtree(target_root)
 
-    def copy_assets(src, dst: Path) -> None:
-        dst.mkdir()
-        for item in src.iterdir():
-            if item.is_dir():
-                copy_assets(item, dst / item.name)
+    def copy_traversable(src, dst: Path) -> None:
+        """Recursively copy a Traversable tree into a local filesystem directory."""
+        dst.mkdir(parents=True, exist_ok=True)
+        for entry in src.iterdir():
+            if entry.is_dir():
+                copy_traversable(entry, dst / entry.name)
             else:
-                (dst / item.name).write_bytes(item.read_bytes())
+                (dst / entry.name).write_bytes(entry.read_bytes())
 
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=target.parent) as tmp:
-            stage, previous = Path(tmp) / "new", Path(tmp) / "previous"
-            copy_assets(source, stage)
-            if target.exists():
-                if not force:
-                    print(f"⚠️ Destination appeared during installation: {target}")
-                    return 1
-                target.rename(previous)
-            try:
-                stage.rename(target)
-            except OSError:
-                if previous.exists():
-                    previous.rename(target)
-                raise
-    except OSError as error:
-        print(f"❌ Board installation failed: {error}")
-        return 1
-    print(f"✅ Board copied to {target}")
+    print(f"📁 Copying board assets into {target_root}")
+    copy_traversable(board_root, target_root)
+    print("✅ Board copied. You can now open files under interia_quality/board/ in this repo.")
     return 0
 
 
@@ -204,8 +340,15 @@ def run_command(cmd: str, extra_args: list[str]) -> int:
 
     # Special handling for init-board (supports --force)
     if cmd == "init-board":
+        if any(arg not in ("--force", "-f") for arg in extra_args):
+            print("Unknown init-board option. Supported option: --force")
+            return 1
         force = "--force" in extra_args or "-f" in extra_args
         return _copy_board_tree(force=force)
+
+    if extra_args:
+        print(f"Unexpected arguments for {cmd!r}: {extra_args!r}")
+        return 1
 
     func = commands.get(cmd)
 
