@@ -1,6 +1,6 @@
 """Browser regression: untrusted report strings must remain inert text.
 
-Run after installing playwright and its Chromium browser:
+Run after installing the package, Playwright and its Chromium browser:
 python tests/check_preview.py
 Set CHROMIUM_EXECUTABLE for an existing browser installation.
 """
@@ -10,7 +10,9 @@ from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1] / 'interia_quality' / 'board'
+import interia_quality
+
+ROOT = Path(interia_quality.__file__).resolve().parent / 'board'
 PAYLOAD = '<img src=x onerror="window.injected=true">'
 CASES = {
     'ai_preview.html': ('ai_response.json', {'edits': [{'file':PAYLOAD, 'kind':PAYLOAD, 'rationale':PAYLOAD, 'location':{'start_line':PAYLOAD,'end_line':PAYLOAD}, 'old_snippet':PAYLOAD, 'new_snippet':PAYLOAD}]}),
