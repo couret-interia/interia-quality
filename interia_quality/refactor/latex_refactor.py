@@ -21,7 +21,7 @@ from typing import List, Dict, Any
 FORBIDDEN_TOKENS = ["TODO", "FIXME"]
 MAX_LINE_LENGTH = 120
 MAX_CONSEC_BLANK = 2
-SECTION_COMMANDS = ["\section{", "\subsection{", "\subsubsection{"]
+SECTION_COMMANDS = [r"\section{", r"\subsection{", r"\subsubsection{"]
 
 def _scan_line_for_forbidden_and_spacing(path: Path, line: str, line_no: int, blank_streak: int):
     """Scan a single LaTeX line and update spacing-related suggestions."""

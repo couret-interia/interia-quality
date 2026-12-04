@@ -1,4 +1,4 @@
-"""
+r"""
 latex_doctor.py
 
 InterIA Quality Pack v4 – LaTeX Doctor (Cosmic Edition)
@@ -26,20 +26,20 @@ MAX_LINE_LENGTH = 120
 MAX_CONSEC_BLANK = 2
 
 SECTION_CMDS = [
-    r"\\section{",
-    r"\\subsection{",
-    r"\\subsubsection{"
+    r"\section{",
+    r"\subsection{",
+    r"\subsubsection{"
 ]
 
 ENVIRONMENTS_REQUIRING_LABEL = [
-    r"\\begin{figure}",
-    r"\\begin{table}",
-    r"\\begin{equation}",
-    r"\\begin{align}"
+    r"\begin{figure}",
+    r"\begin{table}",
+    r"\begin{equation}",
+    r"\begin{align}"
 ]
 
 MACRO_DEF_PAT = re.compile(r"\\newcommand{\\(\w+)}")
-MACRO_USE_PAT = r"\\{}"  # formatted via .format
+MACRO_USE_PAT = r"\\{}(?![A-Za-z])"  # Match the entire TeX command name.
 
 def _scan_layout_issues(path: Path, lines: List[str]) -> List[Dict[str, Any]]:
     """Check forbidden tokens, long lines and blank lines."""
@@ -145,15 +145,15 @@ def _scan_unused_macros(path: Path, text: str) -> List[Dict[str, Any]]:
     suggestions: List[Dict[str, Any]] = []
 
     # 4) Unused macros (very simple heuristic)
-    macros = MACRO_DEF_PAT.findall(text)
-    for macro in macros:
+    usage_text = MACRO_DEF_PAT.sub("", text)
+    for macro in dict.fromkeys(MACRO_DEF_PAT.findall(text)):
         pattern = MACRO_USE_PAT.format(macro)
-        if not re.search(pattern, text):
+        if not re.search(pattern, usage_text):
             suggestions.append({
                 "type": "unused_macro",
                 "file": str(path),
                 "line": None,
-                "message": f"Macro \{macro} defined but not used.",
+                "message": rf"Macro \{macro} defined but not used.",
                 "advice": "Remove unused macro if not needed."
             })
 
