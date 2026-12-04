@@ -155,8 +155,7 @@ interia-quality check     # équivalent
   Utiliser `interia-quality init-board --force` pour écraser un board existant.
 
 - `interia-quality portal`
-  Démarre un serveur HTTP local (port `8000`) et ouvre
-  `interia_quality/board/interia_portal.html` dans votre navigateur.
+  Ouvre le portail dans votre navigateur.
 
 > Toutes les commandes opèrent sur le **répertoire courant** et supposent
 > que vous êtes à la racine du projet.
@@ -186,20 +185,16 @@ interia-quality portal
 
 pour ouvrir automatiquement la page du portail.
 
-### 💠 Variante : serveur HTTP manuel
+### Accès direct aux tableaux de bord
 
-```bash
-.../mon/depot$ python -m http.server 8000
-```
+Le portail sert ces pages en lecture seule sur `127.0.0.1:8765`.
+Exécutez les commandes de génération des rapports dans le terminal.
 
-et ouvrez :
-
-- `http://127.0.0.1:8000/interia_quality/board/interia_portal.html`
-- `http://127.0.0.1:8000/interia_quality/board/quality_report.html`
-- `http://127.0.0.1:8000/interia_quality/board/cosmos_explorer.html`
-- `http://127.0.0.1:8000/interia_quality/board/cosmos_timeline.html`
-- `http://127.0.0.1:8000/interia_quality/board/bib_galaxy.html`
-- etc.
+- `http://127.0.0.1:8765/interia_quality/board/interia_portal.html`
+- `http://127.0.0.1:8765/interia_quality/board/quality_report.html`
+- `http://127.0.0.1:8765/interia_quality/board/cosmos_explorer.html`
+- `http://127.0.0.1:8765/interia_quality/board/cosmos_timeline.html`
+- `http://127.0.0.1:8765/interia_quality/board/bib_galaxy.html`
 
 ---
 
@@ -393,8 +388,7 @@ interia-quality check     # same as above
   Use `interia-quality init-board --force` to overwrite if it already exists.
 
 - `interia-quality portal`
-  Start a local HTTP server on port `8000` and open
-  `interia_quality/board/interia_portal.html` in your browser.
+  Opens the portal in your browser.
 
 > All commands operate on the **current working directory**
 > and are meant to be run from your project root.
@@ -424,20 +418,16 @@ interia-quality portal
 
 to open the portal page automatically.
 
-### 💠 Simple HTTP server
+### Direct dashboard links
 
-```bash
-.../my/repo$ python -m http.server 8000
-```
+The portal serves these pages read-only on `127.0.0.1:8765`.
+Run the report-generation commands in the terminal.
 
-and open:
-
-- `http://127.0.0.1:8000/interia_quality/board/interia_portal.html`
-- `http://127.0.0.1:8000/interia_quality/board/quality_report.html`
-- `http://127.0.0.1:8000/interia_quality/board/cosmos_explorer.html`
-- `http://127.0.0.1:8000/interia_quality/board/cosmos_timeline.html`
-- `http://127.0.0.1:8000/interia_quality/board/bib_galaxy.html`
-- etc.
+- `http://127.0.0.1:8765/interia_quality/board/interia_portal.html`
+- `http://127.0.0.1:8765/interia_quality/board/quality_report.html`
+- `http://127.0.0.1:8765/interia_quality/board/cosmos_explorer.html`
+- `http://127.0.0.1:8765/interia_quality/board/cosmos_timeline.html`
+- `http://127.0.0.1:8765/interia_quality/board/bib_galaxy.html`
 
 ---
 
@@ -485,5 +475,4 @@ This project is licensed under the MIT License — see `LICENSE` for details.
 
 ## Portal and edit safety
 
-The local portal is read-only on `127.0.0.1:8765`. Run commands in the terminal.
-See [the safety and backup behavior](docs/SAFETY.md) before applying edits.
+See [the safety and backup behavior](https://github.com/couret-interia/interia-quality/blob/main/docs/SAFETY.md) before applying edits.
