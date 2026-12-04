@@ -27,6 +27,7 @@ Safety rules:
 from __future__ import annotations
 
 import json
+import io
 from pathlib import Path
 from .safe_files import project_file, replace_file, validate_content
 from typing import Any, Dict, List
@@ -79,15 +80,16 @@ def _prepare_edits(path, edits):
         old, new = edit.get("old_snippet"), edit.get("new_snippet")
         if not isinstance(old, str) or not old or not isinstance(new, str):
             raise ValueError(f"Invalid snippets in {path}")
-        lines = text.splitlines(keepends=True)
+        lines = io.StringIO(text, newline='').readlines()
         if end > len(lines):
             raise ValueError(f"Edit outside file in {path}")
         window = "".join(lines[start - 1:end])
-        if window not in (old, old + "\n"):
+        ending = "\r\n" if window.endswith("\r\n") else window[-1:] if window.endswith(("\n", "\r")) else ""
+        if old != window and (not ending or old + ending != window):
             raise ValueError(f"Stale or ambiguous snippet in {path}:{start}-{end}")
         replacement = new
-        if window.endswith("\n") and new and not new.endswith("\n"):
-            replacement += "\n"
+        if ending and new and not new.endswith(("\n", "\r")):
+            replacement += ending
         text = "".join(lines[:start - 1]) + replacement + "".join(lines[end:])
     validate_content(path, text)
     return original, text

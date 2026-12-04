@@ -340,8 +340,15 @@ def run_command(cmd: str, extra_args: list[str]) -> int:
 
     # Special handling for init-board (supports --force)
     if cmd == "init-board":
+        if any(arg not in ("--force", "-f") for arg in extra_args):
+            print("Unknown init-board option. Supported option: --force")
+            return 1
         force = "--force" in extra_args or "-f" in extra_args
         return _copy_board_tree(force=force)
+
+    if extra_args:
+        print(f"Unexpected arguments for {cmd!r}: {extra_args!r}")
+        return 1
 
     func = commands.get(cmd)
 

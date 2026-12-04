@@ -149,6 +149,26 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(path.read_text(), 'value = 1\n')
         self.assertEqual(list(Path('.').iterdir()), [path])
 
+    def test_unknown_options_never_dispatch_mutating_commands(self):
+        for command, function in [('ai-apply', '_run_ai_apply'),
+                                  ('refactor-apply', '_run_refactor_apply'),
+                                  ('init-board', '_copy_board_tree')]:
+            with self.subTest(command=command), patch.object(cli, function) as run:
+                self.assertEqual(cli.run_command(command, ['--dry-run']), 1)
+                run.assert_not_called()
+
+    def test_ai_edits_use_physical_lines_and_preserve_terminators(self):
+        for ending in ('\n', '\r\n', '\r'):
+            with self.subTest(ending=repr(ending)):
+                path = Path('physical.py')
+                original = '# page\fbreak' + ending + 'value = 1' + ending
+                path.write_bytes(original.encode())
+                edit = self.edit(path.name)
+                edit['location'] = {'start_line': 2, 'end_line': 2}
+                ai_apply.apply_all_edits({'edits': [edit]})
+                self.assertEqual(path.read_bytes(), original.replace('value = 1', 'value = 2').encode())
+                Path(path.name + '.interia-ai-backup').unlink()
+
     def test_portal_is_read_only_and_confined(self):
         Path('private.txt').write_text('secret')
         Path('quality_report.json').write_text('{}')

@@ -3,6 +3,8 @@
 ## 4.0.1 — 2026-12-04
 
 - Return a failing exit status when a quality check fails.
+- Reject unsupported CLI options before running commands, including an
+  unsupported `--dry-run` on editing commands.
 - Fix `init-board --force` and Python 3.9 scanner imports.
 - Serve the local portal in read-only mode on `127.0.0.1:8765`, restricted to
   installed assets and named reports. Run editing commands in your terminal.
