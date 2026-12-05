@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Publish the quality report, refactor plan JSON and AI request by replacing
+  each complete JSON file in one operation. Readers can use the existing
+  report until its replacement is ready.
 - Stage the complete board before `init-board --force` replaces an existing
   installation. Restore the old board after a failed publication, or retain
   and identify its recovery directory if restoration fails.

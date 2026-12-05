@@ -22,6 +22,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+from interia_quality.reports import write_json_report
+
 AI_REQUEST_PATH = Path("ai_request.json")
 AI_RESPONSE_PATH = Path("ai_response.json")
 REF_PLAN_PATH = Path("refactor_plan.json")
@@ -168,10 +170,7 @@ def build_ai_payload(project_name: str = Path.cwd().name) -> Dict[str, Any]:
         ),
     }
 
-    AI_REQUEST_PATH.write_text(
-        json.dumps(payload, indent=2),
-        encoding="utf-8",
-    )
+    write_json_report(AI_REQUEST_PATH, payload)
 
     return payload
 

@@ -6,8 +6,9 @@ Creates a refactor_plan.json file with a structured summary.
 from __future__ import annotations
 
 
-import json
 from pathlib import Path
+
+from interia_quality.reports import write_json_report
 
 from . import python_refactor, markdown_refactor, latex_refactor
 
@@ -25,10 +26,7 @@ def build_plan(root: Path | None = None):
         "latex": latex_refactor.scan_project(root),
     }
 
-    Path("refactor_plan.json").write_text(
-        json.dumps(plan, indent=2),
-        encoding="utf-8",
-    )
+    write_json_report("refactor_plan.json", plan)
     return plan
 
 

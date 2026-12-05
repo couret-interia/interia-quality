@@ -29,6 +29,30 @@ class RegressionTests(unittest.TestCase):
                 self.assertEqual(cli.run_command('check', []), status)
                 self.assertEqual(json.loads(Path('quality_report.json').read_text())['example']['ok'], ok)
 
+    def test_quality_report_publication_preserves_previous_report_on_failure(self):
+        destination = Path('quality_report.json')
+        original = b'{"previous": true}'
+        destination.write_bytes(original)
+        destination.chmod(0o640)
+        real_replace = os.replace
+
+        def verify_before_rename(temporary, final):
+            self.assertEqual(Path(final).read_bytes(), original)
+            self.assertEqual(json.loads(Path(temporary).read_text()), {'current': True})
+            raise OSError('simulated replacement failure')
+
+        with patch('interia_quality.reports.os.replace', side_effect=verify_before_rename):
+            with self.assertRaisesRegex(OSError, 'simulated replacement failure'):
+                engine.save_report({'current': True})
+        self.assertEqual(destination.read_bytes(), original)
+        self.assertEqual(list(Path('.').iterdir()), [destination])
+
+        with patch('interia_quality.reports.os.replace', wraps=real_replace) as publish:
+            engine.save_report({'current': True})
+        publish.assert_called_once()
+        self.assertEqual(json.loads(destination.read_text()), {'current': True})
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o640)
+
     def test_board_install_and_force(self):
         self.assertEqual(cli.run_command('init-board', []), 0)
         board = Path('interia_quality/board/interia_portal.html')

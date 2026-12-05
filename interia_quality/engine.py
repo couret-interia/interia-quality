@@ -8,10 +8,10 @@ Loads all plugins under interia_quality.plugins and runs them.
 Produces a JSON report (quality_report.json).
 """
 import importlib
-import json
 import pkgutil
 import sys
-from pathlib import Path
+
+from interia_quality.reports import write_json_report
 
 def load_plugins():
     """Load all quality plugins from the interia_quality.plugins package."""
@@ -39,7 +39,7 @@ def run_all():
 
 def save_report(report, path: str = "quality_report.json"):
     """Save the aggregated quality report as a JSON file at the given path."""
-    Path(path).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    write_json_report(path, report)
     return path
 
 
