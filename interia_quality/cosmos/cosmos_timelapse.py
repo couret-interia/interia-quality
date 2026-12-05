@@ -9,12 +9,15 @@ Records snapshots of the Cosmos Map over time:
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
+from contextlib import contextmanager
 from datetime import datetime
+import json
+import os
+from pathlib import Path
 
 from interia_quality.reports import write_json_report
 from .cosmos_map import summarize_cosmos
+
 
 def load_json(path: Path):
     """Return JSON from path"""
@@ -22,8 +25,40 @@ def load_json(path: Path):
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return None
+
+
+@contextmanager
+def history_lock(history_dir):
+    """Serialize timeline writers across processes; the OS releases the lock on exit."""
+    with (history_dir / ".timeline.lock").open("a+b") as lock:
+        lock.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def recover_timeline(timeline_path, history_dir):
+    """Include saved snapshots even if publication of the index was interrupted."""
+    previous = load_json(timeline_path)
+    entries = previous if isinstance(previous, list) else []
+    seen = {json.dumps(entry, sort_keys=True) for entry in entries}
+    for path in sorted(history_dir.glob("*.json")):
+        entry = load_json(path)
+        if not isinstance(entry, dict) or not isinstance(entry.get("timestamp"), str):
+            continue
+        fingerprint = json.dumps(entry, sort_keys=True)
+        if fingerprint not in seen:
+            entries.append(entry)
+            seen.add(fingerprint)
+    return sorted(entries, key=lambda entry: str(entry.get("timestamp", "")) if isinstance(entry, dict) else "")
 
 
 def record_snapshot():
@@ -40,29 +75,20 @@ def record_snapshot():
         print("❌ Invalid cosmos_map.json — run `cosmos-map` first.")
         return 1
 
-    # Create history directory
     hist_dir = Path("cosmos_history")
     hist_dir.mkdir(exist_ok=True)
-
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    snap_path = hist_dir / f"{timestamp}.json"
-
-    snap = {
-        "timestamp": timestamp,
-        "cosmos": cosmos,
-        "summary": summary,
-    }
-
-    write_json_report(snap_path, snap)
-    print(f"📦 Snapshot saved: {snap_path}")
-
-    # Update global timeline
     timeline_path = Path("cosmos_timeline.json")
-    timeline = load_json(timeline_path) or []
-
-    timeline.append(snap)
-
-    write_json_report(timeline_path, timeline)
+    with history_lock(hist_dir):
+        prefix = datetime.now().strftime("%Y-%m-%d_%H-%M-%S.%f")
+        timestamp = prefix
+        suffix = 0
+        while (hist_dir / f"{timestamp}.json").exists():
+            suffix += 1
+            timestamp = f"{prefix}-{suffix:04d}"
+        snap_path = hist_dir / f"{timestamp}.json"
+        write_json_report(snap_path, {"timestamp": timestamp, "cosmos": cosmos, "summary": summary})
+        print(f"Snapshot saved: {snap_path}")
+        write_json_report(timeline_path, recover_timeline(timeline_path, hist_dir))
     print(f"🧭 Timeline updated: cosmos_timeline.json")
 
     return 0

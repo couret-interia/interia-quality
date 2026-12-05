@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve Cosmos snapshots taken at the same instant, serialize timeline
+  updates and include saved snapshots after an interrupted timeline update.
 - Publish Cosmos, Galaxy and Multiverse JSON reports one complete file at a
   time. Cosmos Timeline derives its summary from the same map, and
   Multiverse Gravity and 3D use the data from a single Multiverse map.
