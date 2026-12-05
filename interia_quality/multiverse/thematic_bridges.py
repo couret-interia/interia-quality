@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Dict, Any, Set, List
 import re
 
+from interia_quality.reports import write_json_report
+
 IMPORT_PATTERN = re.compile(r"^(from\s+(\S+)\s+import|import\s+(\S+))", re.MULTILINE)
 
 def load_json(path: Path) -> Any:
@@ -143,10 +145,7 @@ def main():
     multiverse_map = load_json(multiverse_path)
     bridges = thematic_and_code_bridges(multiverse_map)
 
-    Path("interia_multiverse_bridges.json").write_text(
-        json.dumps(bridges, indent=2),
-        encoding="utf-8"
-    )
+    write_json_report("interia_multiverse_bridges.json", bridges)
 
     print("✨ Thematic & code bridges saved to interia_multiverse_bridges.json")
     return 0

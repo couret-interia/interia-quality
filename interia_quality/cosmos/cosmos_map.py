@@ -16,8 +16,9 @@ Outputs:
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
+
+from interia_quality.reports import write_json_report
 
 # Existing modules from your suite
 from interia_quality.refactor import python_refactor, markdown_refactor
@@ -87,6 +88,18 @@ def compute_cosmic_coherence(py, md, latex, bib):
     )
 
 
+def summarize_cosmos(cosmos):
+    """Derive summary fields directly from a single Cosmos Map."""
+    return {
+        "cosmic_coherence_index": cosmos["cosmic_coherence_index"],
+        "python_issues": cosmos["python"]["count"],
+        "markdown_issues": cosmos["markdown"]["count"],
+        "latex_files": cosmos["latex"]["count_files"],
+        "latex_labels": cosmos["latex"]["aggregates"]["total_labels"],
+        "bibtex_completeness": cosmos["bibtex"]["completeness"],
+    }
+
+
 def main():
     """Main cosmos map function."""
     root = Path(".").resolve()
@@ -107,25 +120,8 @@ def main():
         "cosmic_coherence_index": cci,
     }
 
-    Path("cosmos_map.json").write_text(
-        json.dumps(cosmos, indent=2),
-        encoding="utf-8",
-    )
-
-    # Summary
-    summary = {
-        "cosmic_coherence_index": cci,
-        "python_issues": py_data["count"],
-        "markdown_issues": md_data["count"],
-        "latex_files": latex_data["count_files"],
-        "latex_labels": latex_data["aggregates"]["total_labels"],
-        "bibtex_completeness": bib_data["completeness"],
-    }
-
-    Path("cosmos_map_summary.json").write_text(
-        json.dumps(summary, indent=2),
-        encoding="utf-8",
-    )
+    write_json_report("cosmos_map_summary.json", summarize_cosmos(cosmos))
+    write_json_report("cosmos_map.json", cosmos)
 
     print("\n🌌 COSMOS MAP generated:")
     print(" - cosmos_map.json")
