@@ -1,6 +1,8 @@
+from datetime import datetime
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,6 +34,57 @@ class GeneratedReportTests(unittest.TestCase):
         snapshot, = self.read_report("cosmos_timeline.json")
         self.assertEqual(snapshot["cosmos"], current)
         self.assertEqual(snapshot["summary"], previous_summary)
+
+    def test_timeline_recovers_same_timestamp_snapshots_after_publication_failure(self):
+        self.assertEqual(cosmos_map.main(), 0)
+        instant = datetime(2026, 12, 5, 12, 0)
+
+        def fail_index(path, data):
+            if Path(path).name == "cosmos_timeline.json":
+                raise OSError("timeline publication failed")
+            return write_json_report(path, data)
+
+        with patch.object(cosmos_timelapse, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = instant
+            self.assertEqual(cosmos_timelapse.record_snapshot(), 0)
+            previous = Path("cosmos_timeline.json").read_bytes()
+            with patch.object(cosmos_timelapse, "write_json_report", side_effect=fail_index):
+                with self.assertRaisesRegex(OSError, "timeline publication failed"):
+                    cosmos_timelapse.record_snapshot()
+            self.assertEqual(Path("cosmos_timeline.json").read_bytes(), previous)
+            self.assertEqual(cosmos_timelapse.record_snapshot(), 0)
+
+        snapshots = sorted(Path("cosmos_history").glob("*.json"))
+        timeline = self.read_report("cosmos_timeline.json")
+        self.assertEqual(len(snapshots), 3)
+        self.assertEqual(
+            timeline,
+            sorted((self.read_report(path) for path in snapshots), key=lambda entry: entry["timestamp"]),
+        )
+
+    def test_timeline_preserves_snapshots_from_concurrent_commands(self):
+        self.assertEqual(cosmos_map.main(), 0)
+        root = str(Path(cosmos_timelapse.__file__).resolve().parents[2])
+        environment = dict(os.environ, PYTHONPATH=root, PYTHONIOENCODING="utf-8")
+        command = [sys.executable, "-m", "interia_quality.cli", "cosmos-timelapse"]
+        processes = []
+        try:
+            for _ in range(3):
+                processes.append(subprocess.Popen(command, env=environment,
+                                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            for process in processes:
+                output, error = process.communicate(timeout=25)
+                self.assertEqual(process.returncode, 0, (output, error))
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+
+        snapshots = sorted(Path("cosmos_history").glob("*.json"))
+        timeline = self.read_report("cosmos_timeline.json")
+        self.assertEqual(len(snapshots), 3)
+        self.assertEqual(timeline, [self.read_report(path) for path in snapshots])
 
     def test_multiverse_3d_uses_one_map_even_if_other_exports_change(self):
         cosmos = {"cosmic_coherence_index": 0.6, "latex": {"files": {}}, "bibtex": {}}
