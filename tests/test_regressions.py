@@ -4,6 +4,8 @@ import http.client
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -23,6 +25,15 @@ class RegressionTests(unittest.TestCase):
         os.chdir(self.previous)
         self.temporary.cleanup()
 
+    def try_symlink(self, path, target):
+        try:
+            path.symlink_to(target)
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1314:
+                return False
+            raise
+        return True
+
     def test_quality_exit_follows_report(self):
         for ok, status in [(True, 0), (False, 1)]:
             with patch.object(engine, 'run_all', return_value={'example': {'ok': ok}}):
@@ -33,7 +44,8 @@ class RegressionTests(unittest.TestCase):
         destination = Path('quality_report.json')
         original = b'{"previous": true}'
         destination.write_bytes(original)
-        destination.chmod(0o640)
+        if os.name == 'posix':
+            destination.chmod(0o640)
         real_replace = os.replace
 
         def verify_before_rename(temporary, final):
@@ -51,7 +63,8 @@ class RegressionTests(unittest.TestCase):
             engine.save_report({'current': True})
         publish.assert_called_once()
         self.assertEqual(json.loads(destination.read_text()), {'current': True})
-        self.assertEqual(destination.stat().st_mode & 0o777, 0o640)
+        if os.name == 'posix':
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o640)
 
     def test_board_install_and_force(self):
         self.assertEqual(cli.run_command('init-board', []), 0)
@@ -62,6 +75,15 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(board.read_text(), 'changed')
         self.assertEqual(cli.run_command('init-board', ['--force']), 0)
         self.assertEqual(board.read_bytes(), content)
+
+    def test_cli_with_redirected_legacy_encoding(self):
+        package_root = str(Path(cli.__file__).resolve().parents[1])
+        env = dict(os.environ, PYTHONIOENCODING='cp1252', PYTHONPATH=package_root)
+        result = subprocess.run([sys.executable, '-m', 'interia_quality.cli', 'init-board'],
+                                env=env, encoding='cp1252', capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Board copied', result.stdout)
+        self.assertTrue(Path('interia_quality/board/interia_portal.html').is_file())
 
     def test_board_copy_failure_preserves_existing_board(self):
         board = Path('interia_quality/board')
@@ -185,11 +207,18 @@ class RegressionTests(unittest.TestCase):
 
     def test_symlinks_stale_and_overlapping_edits_rejected(self):
         Path('code.py').write_text('value = 1\n')
-        Path('link.py').symlink_to('code.py')
-        Path('code.py.interia-ai-backup').symlink_to('code.py')
-        for edits in [[self.edit('link.py')], [self.edit(),self.edit()], [self.edit()]]:
-            with self.assertRaises(ValueError): ai_apply.apply_all_edits({'edits':edits})
-        Path('code.py.interia-ai-backup').unlink()
+        with self.subTest(case='symlink'):
+            if not self.try_symlink(Path('link.py'), 'code.py'):
+                self.skipTest('Runner cannot create symlinks')
+            with self.assertRaises(ValueError):
+                ai_apply.apply_all_edits({'edits': [self.edit('link.py')]})
+            backup = Path('code.py.interia-ai-backup')
+            self.assertTrue(self.try_symlink(backup, 'code.py'))
+            with self.assertRaises(ValueError):
+                ai_apply.apply_all_edits({'edits': [self.edit()]})
+            backup.unlink()
+        with self.assertRaises(ValueError):
+            ai_apply.apply_all_edits({'edits': [self.edit(), self.edit()]})
         stale=self.edit(); stale['old_snippet']='other = 1'
         with self.assertRaises(ValueError): ai_apply.apply_all_edits({'edits':[stale]})
         self.assertEqual(Path('code.py').read_text(), 'value = 1\n')
@@ -272,6 +301,10 @@ class RegressionTests(unittest.TestCase):
         path.write_text('value = 1\n')
         other = Path('other.py')
         other.write_text('value = 99\n')
+        probe = Path('symlink-probe')
+        if not self.try_symlink(probe, other):
+            self.skipTest('Runner cannot create symlinks')
+        probe.unlink()
         real_fsync = os.fsync
         calls = 0
 
@@ -313,7 +346,7 @@ class RegressionTests(unittest.TestCase):
     def test_portal_is_read_only_and_confined(self):
         Path('private.txt').write_text('secret')
         Path('quality_report.json').write_text('{}')
-        Path('ai_response.json').symlink_to('private.txt')
+        linked = self.try_symlink(Path('ai_response.json'), 'private.txt')
         server=cli._start_portal_server(0)
         thread=threading.Thread(target=server.serve_forever, daemon=True); thread.start()
         try:
@@ -324,7 +357,7 @@ class RegressionTests(unittest.TestCase):
                 client.close(); return result
             self.assertEqual(request('/quality_report.json')[0],200)
             self.assertEqual(request('/interia_quality/board/ai_preview.html')[0],200)
-            for path in ['/private.txt','/.git/config','/','/ai_response.json','/%2e%2e/private.txt','/webcli.html']:
+            for path in ['/private.txt','/.git/config','/','/%2e%2e/private.txt','/webcli.html']:
                 self.assertEqual(request(path)[0],404)
             with patch.object(cli, 'run_command') as run:
                 self.assertEqual(request('/?run=ai-apply')[0],405)
@@ -333,6 +366,10 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(request('/quality_report.json',headers={'Host':'evil.test'})[0],403)
             self.assertEqual(request('/quality_report.json',headers={'Origin':'https://evil.test'})[0],403)
             self.assertNotIn('Access-Control-Allow-Origin',request('/quality_report.json')[1])
+            with self.subTest(case='symlink'):
+                if not linked:
+                    self.skipTest('Runner cannot create symlinks')
+                self.assertEqual(request('/ai_response.json')[0], 404)
         finally:
             server.shutdown(); server.server_close(); thread.join()
 

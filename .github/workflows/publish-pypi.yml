@@ -1,10 +1,18 @@
-name: Publish InterIA Quality 4.0.1
+name: Publish InterIA Quality
 
 on:
   pull_request:
     paths: [.github/workflows/publish-pypi.yml]
   workflow_dispatch:
     inputs:
+      tag:
+        description: Existing GitHub release tag (vX.Y.Z)
+        type: string
+        default: v4.0.1
+      manifest_sha256:
+        description: Verified SHA-256 of SHA256SUMS.txt for tags other than v4.0.1
+        type: string
+        default: ''
       publish:
         description: Verify and upload the existing GitHub release files to PyPI
         type: boolean
@@ -14,24 +22,69 @@ on:
         type: boolean
         default: false
       attach_to_release:
-        description: Attach the tested 4.0.1 distributions to the existing GitHub release
+        description: Attach the tested distributions to the existing GitHub release
         type: boolean
         default: false
 
 permissions:
   contents: read
 
-env:
-  RELEASE_SHA: da24e7b39d650ecc27ede046ef86e09d2eb6eb14 # v4.0.1
-
 jobs:
-  build:
+  release:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+      wheel: ${{ steps.resolve.outputs.wheel }}
+      sdist: ${{ steps.resolve.outputs.sdist }}
+      manifest: ${{ steps.resolve.outputs.manifest }}
+    steps:
+      - name: Resolve release parameters
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'v4.0.1' }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          USE_RELEASE: ${{ inputs.publish || inputs.verify_release }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([ab](0|[1-9][0-9]*)|rc(0|[1-9][0-9]*))?$ ]]; then
+            echo 'Expected a normalized version tag, for example v4.0.2 or v4.0.2rc1.' >&2
+            exit 1
+          fi
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$TAG" == v4.0.1 ]]; then
+            [[ "$commit" == da24e7b39d650ecc27ede046ef86e09d2eb6eb14 ]]
+            MANIFEST=4d8584630c3e4fb3ca50521bf9c82cd531e787a1bcebc861eb797864753fbeda
+          fi
+          if [[ ( "$USE_RELEASE" == true || -n "$MANIFEST" ) && ! "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Supply the recorded SHA-256 of SHA256SUMS.txt for this release.' >&2
+            exit 1
+          fi
+          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main?per_page=1" --jq .status)
+          [[ "$comparison" == identical || "$comparison" == ahead ]]
+          version=${TAG#v}
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "commit=$commit"
+            echo "wheel=interia_quality-$version-py3-none-any.whl"
+            echo "sdist=interia_quality-$version.tar.gz"
+            echo "manifest=$MANIFEST"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: release
+    runs-on: ubuntu-24.04
+    env:
+      WHEEL: ${{ needs.release.outputs.wheel }}
+      SDIST: ${{ needs.release.outputs.sdist }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: inputs.publish != true && inputs.verify_release != true
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ needs.release.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         if: inputs.publish != true && inputs.verify_release != true
@@ -42,67 +95,66 @@ jobs:
         run: |
           python -m pip install build==1.6.1 setuptools==77.0.3 wheel==0.48.0
           python -m build --no-isolation
-          test -s dist/interia_quality-4.0.1.tar.gz
-          test -s dist/interia_quality-4.0.1-py3-none-any.whl
+          test -s "dist/$WHEEL"
+          test -s "dist/$SDIST"
           sha256sum dist/*
       - name: Download and verify the existing GitHub release files
         if: inputs.publish || inputs.verify_release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_MANIFEST_SHA256: 4d8584630c3e4fb3ca50521bf9c82cd531e787a1bcebc861eb797864753fbeda
+          TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release.outputs.commit }}
+          RELEASE_MANIFEST_SHA256: ${{ needs.release.outputs.manifest }}
         run: |
-          tag=v4.0.1
-          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
           test "$tag_sha" = "$RELEASE_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .draft)" = false
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist \
-            --pattern interia_quality-4.0.1-py3-none-any.whl \
-            --pattern interia_quality-4.0.1.tar.gz \
-            --pattern SHA256SUMS.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft)" = false
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern "$WHEEL" --pattern "$SDIST" --pattern SHA256SUMS.txt
           cd dist
           printf '%s  SHA256SUMS.txt\n' "$RELEASE_MANIFEST_SHA256" | sha256sum --check --strict
-          sha256sum --check --strict SHA256SUMS.txt
+          sha256sum "$WHEEL" "$SDIST" | cmp SHA256SUMS.txt -
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: interia-quality-4.0.1-distributions
+          name: interia-quality-distributions
           path: |
-            dist/interia_quality-4.0.1-py3-none-any.whl
-            dist/interia_quality-4.0.1.tar.gz
+            dist/${{ env.WHEEL }}
+            dist/${{ env.SDIST }}
           if-no-files-found: error
 
   validate-distribution:
-    needs: build
+    needs: [release, build]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         python: ['3.9', '3.12']
-        distribution:
-          - interia_quality-4.0.1-py3-none-any.whl
-          - interia_quality-4.0.1.tar.gz
+        distribution: [wheel, sdist]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ needs.release.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: interia-quality-4.0.1-distributions
+          name: interia-quality-distributions
           path: dist/
       - name: Validate the installed distribution outside the checkout
         env:
-          DISTRIBUTION: ${{ matrix.distribution }}
+          DISTRIBUTION: ${{ needs.release.outputs[matrix.distribution] }}
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
         run: |
           python -m pip install "dist/$DISTRIBUTION"
           python -m pip check
           cd "$RUNNER_TEMP"
+          python -c 'from importlib.metadata import version; import os; assert version("interia-quality") == os.environ["RELEASE_VERSION"]'
           python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
   publish:
-    needs: validate-distribution
+    needs: [release, validate-distribution]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-24.04
     permissions:
@@ -110,18 +162,23 @@ jobs:
     concurrency: interia-quality-pypi
     environment:
       name: pypi
-      url: https://pypi.org/project/interia-quality/4.0.1/
+      url: https://pypi.org/project/interia-quality/${{ needs.release.outputs.version }}/
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: interia-quality-4.0.1-distributions
+          name: interia-quality-distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
       - name: Verify the published PyPI SHA-256 checksums
+        env:
+          WHEEL: ${{ needs.release.outputs.wheel }}
+          SDIST: ${{ needs.release.outputs.sdist }}
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
         run: |
           python3 - <<'PY'
           import hashlib
           import json
+          import os
           import time
           from pathlib import Path
           from urllib.error import HTTPError, URLError
@@ -129,12 +186,9 @@ jobs:
 
           expected = {
               name: hashlib.sha256(Path("dist", name).read_bytes()).hexdigest()
-              for name in (
-                  "interia_quality-4.0.1-py3-none-any.whl",
-                  "interia_quality-4.0.1.tar.gz",
-              )
+              for name in (os.environ["WHEEL"], os.environ["SDIST"])
           }
-          url = "https://pypi.org/pypi/interia-quality/4.0.1/json"
+          url = f"https://pypi.org/pypi/interia-quality/{os.environ['RELEASE_VERSION']}/json"
           for attempt in range(8):
               try:
                   with urlopen(url, timeout=10) as response:
@@ -160,7 +214,7 @@ jobs:
           PY
 
   attach-to-github-release:
-    needs: validate-distribution
+    needs: [release, validate-distribution]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.attach_to_release
     runs-on: ubuntu-24.04
     permissions:
@@ -169,19 +223,22 @@ jobs:
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: interia-quality-4.0.1-distributions
+          name: interia-quality-distributions
           path: dist/
-      - name: Attach distributions and checksums to v4.0.1
+      - name: Attach verified distributions and checksums to the release
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release.outputs.commit }}
+          WHEEL: ${{ needs.release.outputs.wheel }}
+          SDIST: ${{ needs.release.outputs.sdist }}
         run: |
-          tag=v4.0.1
-          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
           test "$tag_sha" = "$RELEASE_SHA"
-          release="repos/$GITHUB_REPOSITORY/releases/tags/$tag"
+          release="repos/$GITHUB_REPOSITORY/releases/tags/$TAG"
           test "$(gh api "$release" --jq .draft)" = false
-          files=(interia_quality-4.0.1-py3-none-any.whl interia_quality-4.0.1.tar.gz)
+          files=("$WHEEL" "$SDIST")
           sha256sum "${files[@]}" > SHA256SUMS.txt
           files+=(SHA256SUMS.txt)
 
@@ -192,7 +249,7 @@ jobs:
             expected="sha256:${checksum%% *}"
             existing=$(jq -r --arg name "$file" "$asset_digest_query" <<< "$existing_assets")
             if [[ -z "$existing" ]]; then
-              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
             elif [[ "$existing" != "$expected" ]]; then
               echo "The release already contains a different file named $file." >&2
               exit 1

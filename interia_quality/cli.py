@@ -14,6 +14,7 @@ Usage examples:
 
 from __future__ import annotations
 
+from io import TextIOWrapper
 import os
 import shutil
 import sys
@@ -401,6 +402,10 @@ def run_command(cmd: str, extra_args: list[str]) -> int:
 
 def main() -> int:
     """Entry point for the `interia-quality` script."""
+    # Redirected Windows output can use a legacy code page. Keep diagnostics
+    # and command exit codes available when that encoding lacks a character.
+    if isinstance(sys.stdout, TextIOWrapper) and sys.stdout.errors in {"strict", "surrogateescape"}:
+        sys.stdout.reconfigure(errors="backslashreplace")
     args = sys.argv[1:]
 
     # no args → run quality engine
