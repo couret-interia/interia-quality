@@ -8,6 +8,10 @@ in that commit to match the tag. Run the workflow from `main`.
    `attach_to_release=true` to build the wheel and source archive and attach
    them with `SHA256SUMS.txt` after testing.
 
+   The build uses the commit time for the wheel and source archive. It
+   builds twice from independent copies of the commit and compares the
+   distribution bytes before the installation tests.
+
    ```bash
    gh workflow run publish-pypi.yml --ref main \
      -f tag=v4.0.2 -f attach_to_release=true
