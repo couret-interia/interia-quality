@@ -64,6 +64,8 @@ jobs:
           python -m build --wheel --no-isolation
       - name: Test the installed package outside the checkout
         shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           python -m pip install dist/*.whl
           python -m pip check

@@ -4,6 +4,8 @@ import http.client
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -73,6 +75,15 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(board.read_text(), 'changed')
         self.assertEqual(cli.run_command('init-board', ['--force']), 0)
         self.assertEqual(board.read_bytes(), content)
+
+    def test_cli_with_redirected_legacy_encoding(self):
+        package_root = str(Path(cli.__file__).resolve().parents[1])
+        env = dict(os.environ, PYTHONIOENCODING='cp1252', PYTHONPATH=package_root)
+        result = subprocess.run([sys.executable, '-m', 'interia_quality.cli', 'init-board'],
+                                env=env, encoding='cp1252', capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Board copied', result.stdout)
+        self.assertTrue(Path('interia_quality/board/interia_portal.html').is_file())
 
     def test_board_copy_failure_preserves_existing_board(self):
         board = Path('interia_quality/board')
