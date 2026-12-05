@@ -18,11 +18,12 @@ Builds a galaxy map of bibliographic references across a LaTeX project:
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import re
 from itertools import combinations
 from typing import Dict, List, Any
+
+from interia_quality.reports import write_json_report
 
 CITE_PATTERN = re.compile(r"\\cite\{([^}]*)\}")
 BIB_ENTRY_PATTERN = re.compile(r"@(\w+)\{([^,]+)," )
@@ -150,7 +151,7 @@ def analyze_project(root: Path | None = None) -> Dict[str, Any]:
 
 def save_galaxy(galaxy: Dict[str, Any], path="bib_galaxy.json") -> None:
     """Save bib_galaxy.json for BibTeX galaxy."""
-    Path(path).write_text(json.dumps(galaxy, indent=2), encoding="utf-8")
+    write_json_report(path, galaxy)
 
 
 def main():

@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from interia_quality.reports import write_json_report
+
 def load_galaxy(path="latex_galaxy.json"):
     """Load and return latex_galaxy.json."""
     p = Path(path)
@@ -92,9 +94,7 @@ def main():
 
     summary = _compute_galaxy_summary(files)
 
-    Path("latex_galaxy_summary.json").write_text(
-        json.dumps(summary, indent=2), encoding="utf-8"
-    )
+    write_json_report("latex_galaxy_summary.json", summary)
 
     _print_galaxy_summary(summary)
 

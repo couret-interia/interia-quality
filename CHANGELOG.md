@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Publish Cosmos, Galaxy and Multiverse JSON reports one complete file at a
+  time. Cosmos Timeline derives its summary from the same map, and
+  Multiverse Gravity and 3D use the data from a single Multiverse map.
 - Publish the quality report, refactor plan JSON and AI request by replacing
   each complete JSON file in one operation. Readers can use the existing
   report until its replacement is ready.

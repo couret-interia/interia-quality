@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Dict, Any, List, Set
 
+from interia_quality.reports import write_json_report
+
 def load_json(path: Path) -> Any:
     """Load JSON file from path"""
     if not path.exists():
@@ -74,19 +76,8 @@ def _build_gravity_edge(a, b, cosmos_maps, matrix):
     }
 
 
-def compute_gravity():
-    """Compute "documentary gravity" between repositories"""
-    multiverse_path = Path("interia_multiverse_map.json")
-    matrix_path = Path("interia_multiverse_matrix.json")
-
-    if not multiverse_path.exists() or not matrix_path.exists():
-        print("❌ interia_multiverse_map.json or interia_multiverse_matrix.json missing.")
-        print("   Run multiverse-map first.")
-        return 1
-
-    multiverse = load_json(multiverse_path)
-    matrix = load_json(matrix_path)
-
+def build_gravity_map(multiverse, matrix):
+    """Derive the gravity edges from one Multiverse snapshot."""
     cosmos_maps: Dict[str, Dict[str, Any]] = multiverse["cosmos_maps"]
     repos = list(cosmos_maps.keys())
 
@@ -96,15 +87,27 @@ def compute_gravity():
         for b in repos[i + 1 :]:
             edges.append(_build_gravity_edge(a, b, cosmos_maps, matrix))
 
-    out = {
+    return {
         "repos": repos,
         "edges": edges,
     }
 
-    Path("interia_multiverse_gravity.json").write_text(
-        json.dumps(out, indent=2),
-        encoding="utf-8",
-    )
+
+def compute_gravity():
+    """Compute and publish documentary gravity between repositories."""
+    multiverse = load_json(Path("interia_multiverse_map.json"))
+    if multiverse is None:
+        print("❌ interia_multiverse_map.json missing. Run multiverse-map first.")
+        return 1
+    matrix = multiverse.get("distance_matrix")
+    if matrix is None:
+        matrix = load_json(Path("interia_multiverse_matrix.json"))
+    if matrix is None:
+        print("❌ No distance matrix found. Run multiverse-map first.")
+        return 1
+
+    out = build_gravity_map(multiverse, matrix)
+    write_json_report("interia_multiverse_gravity.json", out)
     print("🌌 Documentary gravity map saved to interia_multiverse_gravity.json")
     return 0
 

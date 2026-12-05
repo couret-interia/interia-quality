@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Dict, List, Any
 import math
 
+from interia_quality.reports import write_json_report
+
 def load_cosmos(path: Path) -> Dict[str, Any]:
     """Load cosmos_map.json from path"""
     cosmos_file = path / "cosmos_map.json"
@@ -125,22 +127,15 @@ def main():
     repo_paths = sys.argv[1:]
     multiverse = build_multiverse(repo_paths)
 
-    Path("interia_multiverse_map.json").write_text(
-        json.dumps(multiverse, indent=2), encoding="utf-8"
-    )
-
-    Path("interia_multiverse_matrix.json").write_text(
-        json.dumps(multiverse["distance_matrix"], indent=2), encoding="utf-8"
-    )
+    write_json_report("interia_multiverse_matrix.json", multiverse["distance_matrix"])
 
     summary = {
         "repos": list(multiverse["repos"]),
         "star_score": multiverse["star_score"],
     }
 
-    Path("interia_multiverse_summary.json").write_text(
-        json.dumps(summary, indent=2), encoding="utf-8"
-    )
+    write_json_report("interia_multiverse_summary.json", summary)
+    write_json_report("interia_multiverse_map.json", multiverse)
 
     print("🌌 Multiverse map generated:")
     print(" - interia_multiverse_map.json")
