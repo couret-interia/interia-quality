@@ -50,7 +50,7 @@ python -m pip install \
 
 Le manifeste SHA-256 est joint à la release. [Release v4.0.1](https://github.com/couret-interia/interia-quality/releases/tag/v4.0.1)
 
-Pour installer la version disponible sur PyPI, utilisez `python -m pip install interia-quality`.
+La version distribuée sur [PyPI](https://pypi.org/project/interia-quality/4.0.0/) au 6 décembre 2026 est la 4.0.0 ([métadonnées et fichiers](https://pypi.org/pypi/interia-quality/4.0.0/json)). Pour reproduire cette installation, utilisez `python -m pip install interia-quality==4.0.0`.
 
 Depuis le code source :
 
@@ -314,7 +314,7 @@ python -m pip install \
 
 The release includes a SHA-256 manifest. [Release v4.0.1](https://github.com/couret-interia/interia-quality/releases/tag/v4.0.1)
 
-Install the version available on PyPI with `python -m pip install interia-quality`.
+As of 6 December 2026, [PyPI](https://pypi.org/project/interia-quality/4.0.0/) distributes version 4.0.0 ([metadata and files](https://pypi.org/pypi/interia-quality/4.0.0/json)). To reproduce that installation, use `python -m pip install interia-quality==4.0.0`.
 
 From source:
 
