@@ -544,3 +544,7 @@ This project is licensed under the MIT License — see `LICENSE` for details.
 ## Portal and edit safety
 
 See [the safety and backup behavior](docs/SAFETY.md) before applying edits.
+
+## Scientific project proposals
+
+[Engineering support for selected scientific projects](https://www.couretunification.fr/societe-confiance/#ingenierie-scientifique). This page provides a written contact route for questions, reproducible counterexamples and proposals to test software or formalisation methods.
